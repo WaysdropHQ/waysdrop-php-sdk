@@ -12,7 +12,7 @@ use Waysdrop\Webhooks;
 use Waysdrop\WaysdropException;
 
 $fixture = json_decode(
-    file_get_contents(dirname(__DIR__, 2) . '/waysdrop-api-spec/fixtures/signature.json'),
+    file_get_contents(__DIR__ . '/fixtures/signature.json'),
     true,
     512,
     JSON_THROW_ON_ERROR

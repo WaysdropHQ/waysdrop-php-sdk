@@ -16,7 +16,7 @@ final class ClientTest extends TestCase
 
     protected function setUp(): void
     {
-        $path = dirname(__DIR__, 2) . '/waysdrop-api-spec/fixtures/signature.json';
+        $path = dirname(__DIR__) . '/tests/fixtures/signature.json';
         $this->fixture = json_decode((string) file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
     }
 
