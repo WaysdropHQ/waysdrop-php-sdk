@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Waysdrop;
 
+/**
+ * @phpstan-import-type WebhookEnvelope from Types\ResponseTypes
+ */
 final class Webhooks
 {
     public static function verifySignature(string $rawBody, ?string $signatureHeader, string $apiKey): bool
@@ -15,7 +18,7 @@ final class Webhooks
         return hash_equals($expected, $signatureHeader);
     }
 
-    /** @return array{event: string, data: array<string, mixed>} */
+    /** @return WebhookEnvelope */
     public static function parseWebhook(string $rawBody): array
     {
         /** @var array{event?: string, data?: array<string, mixed>} $payload */

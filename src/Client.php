@@ -8,6 +8,24 @@ use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ServerException;
 
+/**
+ * @phpstan-import-type AccountSummary from Types\ResponseTypes
+ * @phpstan-import-type CancelDeliveryResponse from Types\ResponseTypes
+ * @phpstan-import-type CityLocation from Types\ResponseTypes
+ * @phpstan-import-type ConvertCurrencyResponse from Types\ResponseTypes
+ * @phpstan-import-type CountryLocation from Types\ResponseTypes
+ * @phpstan-import-type CreateDeliveryResponse from Types\ResponseTypes
+ * @phpstan-import-type DeliveryDetail from Types\ResponseTypes
+ * @phpstan-import-type DeliveryPackage from Types\ResponseTypes
+ * @phpstan-import-type ExchangeRateResponse from Types\ResponseTypes
+ * @phpstan-import-type FleetType from Types\ResponseTypes
+ * @phpstan-import-type ListDeliveriesResponse from Types\ResponseTypes
+ * @phpstan-import-type MerchantWallet from Types\ResponseTypes
+ * @phpstan-import-type PaymentCheckoutResponse from Types\ResponseTypes
+ * @phpstan-import-type PricingResponse from Types\ResponseTypes
+ * @phpstan-import-type RouteDataResponse from Types\ResponseTypes
+ * @phpstan-import-type StateLocation from Types\ResponseTypes
+ */
 final class Client
 {
     private HttpClient $http;
@@ -33,55 +51,61 @@ final class Client
         ]);
     }
 
+    /** @return AccountSummary */
     public function getAccount(): mixed
     {
         return $this->get('api/account');
     }
 
+    /** @return list<FleetType> */
     public function listFleetTypes(): mixed
     {
         return $this->get('api/fleet-types');
     }
 
+    /** @return list<CountryLocation> */
     public function listCountries(?string $search = null, ?int $limit = null): mixed
     {
         return $this->get('api/countries', array_filter(['search' => $search, 'limit' => $limit]));
     }
 
+    /** @return list<StateLocation> */
     public function listStates(?string $search = null, ?int $limit = null): mixed
     {
         return $this->get('api/states', array_filter(['search' => $search, 'limit' => $limit]));
     }
 
+    /** @return list<CityLocation> */
     public function listCities(?string $search = null, ?int $limit = null): mixed
     {
         return $this->get('api/cities', array_filter(['search' => $search, 'limit' => $limit]));
     }
 
-    /** @param array<string, mixed> $origin @param array<string, mixed> $destination */
+    /** @return RouteDataResponse */
     public function getRoute(array $origin, array $destination): mixed
     {
         return $this->post('api/route', ['origin' => $origin, 'destination' => $destination]);
     }
 
-    /** @param array<string, mixed> $body */
+    /** @return PricingResponse */
     public function getPricing(array $body, ?string $currency = null): mixed
     {
         return $this->post('api/pricing', $this->withCurrency($body, $currency), $currency);
     }
 
-    /** @param array<string, mixed> $body */
+    /** @return CreateDeliveryResponse */
     public function createDeliveryRequest(array $body, ?string $currency = null): mixed
     {
         return $this->post('api/request', $this->withCurrency($body, $currency), $currency);
     }
 
+    /** @return CancelDeliveryResponse */
     public function cancelDeliveryRequest(string $deliveryId): mixed
     {
         return $this->post("api/request/{$deliveryId}/cancel", []);
     }
 
-    /** @param array<string, mixed> $body */
+    /** @return DeliveryPackage */
     public function createOrUpdatePackage(array $body, ?string $currency = null): mixed
     {
         return $this->post('api/package', $this->withCurrency($body, $currency), $currency);
@@ -92,38 +116,43 @@ final class Client
         $this->request('DELETE', "api/package/{$packageId}");
     }
 
+    /** @return list<DeliveryPackage> */
     public function listPackages(?string $currency = null): mixed
     {
         return $this->get('api/packages', $this->currencyQuery($currency));
     }
 
+    /** @return MerchantWallet */
     public function getWallet(?string $currency = null): mixed
     {
         return $this->get('api/wallet', $this->currencyQuery($currency));
     }
 
-    /** @param array<string, mixed> $body */
+    /** @return PaymentCheckoutResponse */
     public function createPaymentCheckout(array $body, ?string $currency = null): mixed
     {
         return $this->post('api/payments/checkout', $this->withCurrency($body, $currency), $currency);
     }
 
+    /** @return ExchangeRateResponse */
     public function getExchangeRate(string $from, string $to): mixed
     {
         return $this->get('api/exchange-rate', ['from' => $from, 'to' => $to]);
     }
 
+    /** @return ConvertCurrencyResponse */
     public function convertCurrency(float $amount, string $from, string $to): mixed
     {
         return $this->get('api/convert', ['amount' => $amount, 'from' => $from, 'to' => $to]);
     }
 
-    /** @param array<string, mixed> $params */
+    /** @return ListDeliveriesResponse */
     public function listDeliveries(array $params = []): mixed
     {
         return $this->get('api/deliveries', $params);
     }
 
+    /** @return DeliveryDetail */
     public function getDelivery(string $deliveryId, ?string $currency = null): mixed
     {
         return $this->get("api/deliveries/{$deliveryId}", $this->currencyQuery($currency));
