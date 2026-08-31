@@ -3,6 +3,7 @@ name: CI
 on:
     push:
         branches: [main, master]
+        tags: ["v*"]
     pull_request:
 
 jobs:
@@ -14,9 +15,7 @@ jobs:
               with:
                   php-version: "8.3"
             - run: composer install
-              working-directory: waysdrop-php-sdk
             - run: vendor/bin/phpunit
-              working-directory: waysdrop-php-sdk
 
     publish:
         if: startsWith(github.ref, 'refs/tags/v')
