@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.1.0
+
+- OAuth namespace `Waysdrop\OAuth\Client` with PKCE helpers
+
 ## 1.0.1
 
 - Comprehensive README with full API reference and examples
