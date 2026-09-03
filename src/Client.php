@@ -158,6 +158,13 @@ final class Client
         return $this->get("api/deliveries/{$deliveryId}", $this->currencyQuery($currency));
     }
 
+    /** @return array<string, mixed> */
+    public function getPaymentByExternalReference(string $externalReference): mixed
+    {
+        $encoded = rawurlencode($externalReference);
+        return $this->get("api/payments/by-external-reference/{$encoded}");
+    }
+
     /** @param array<string, mixed> $query */
     private function get(string $path, array $query = []): mixed
     {

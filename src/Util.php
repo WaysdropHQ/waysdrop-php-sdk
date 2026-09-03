@@ -6,23 +6,39 @@ namespace Waysdrop;
 
 final class Util
 {
-    private const API_KEY_PATTERN = '/^wsp_(live|staging)_[a-f0-9]{64}$/';
+    private const SECRET_KEY_PATTERN = '/^wsp_(live|staging)_[a-f0-9]{64}$/';
+    private const PUBLIC_KEY_PATTERN = '/^wsp_pub_(live|staging)_[a-f0-9]{64}$/';
 
     public static function validateApiKey(string $apiKey): void
     {
-        if (!preg_match(self::API_KEY_PATTERN, $apiKey)) {
+        if (
+            !preg_match(self::SECRET_KEY_PATTERN, $apiKey)
+            && !preg_match(self::PUBLIC_KEY_PATTERN, $apiKey)
+        ) {
             throw new \InvalidArgumentException(
-                'Invalid API key format. Expected wsp_live_… or wsp_staging_… with 64 hex chars.'
+                'Invalid API key format. Expected wsp_live_/wsp_staging_ or wsp_pub_live_/wsp_pub_staging_ with 64 hex chars.'
             );
         }
     }
 
+    /** @return 'secret'|'public' */
+    public static function inferKeyType(string $apiKey): string
+    {
+        if (preg_match(self::PUBLIC_KEY_PATTERN, $apiKey)) {
+            return 'public';
+        }
+        if (preg_match(self::SECRET_KEY_PATTERN, $apiKey)) {
+            return 'secret';
+        }
+        throw new \InvalidArgumentException('Invalid API key format');
+    }
+
     public static function inferBaseUrl(string $apiKey): string
     {
-        if (str_starts_with($apiKey, 'wsp_staging_')) {
+        if (str_contains($apiKey, '_staging_')) {
             return 'https://staging-api.waysdrop.com';
         }
-        if (str_starts_with($apiKey, 'wsp_live_')) {
+        if (str_contains($apiKey, '_live_')) {
             return 'https://api.waysdrop.com';
         }
         return 'https://staging-api.waysdrop.com';
