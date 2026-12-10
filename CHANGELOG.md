@@ -7,7 +7,7 @@
 - **Money:** `MoneyWire` / `MoneyInput` in integer minor units (strings), with `Money::parseMinorUnits` (returns the validated digit string, as PHP ints overflow) and `Money::minorUnits`.
 - **Reads:** `DeliveryDetail` gains `engine`, and on `V2` `stops` (`DeliveryStop`, the same object as `delivery.stop.*` webhooks), `planVersion` and `outcome`. `ListDeliveriesResponse['data']` is now `list<DeliveryListItem>` (the summary the API returns, with `engine` and `stopCount`); it was typed as `list<DeliveryDetail>`. `getDelivery` percent-encodes the id.
 - **Type fixes to match the server:** `DeliveryType` is `P2P | ORDER | ERRAND`; `RouteType` is the server's enum (`INTER_CITY`, `INTER_STATE`, `INTER_REGION`, `INTER_COUNTRY`, `INTER_CONTINENT`); `DeliveryStatus` has the server's thirteen values. They were plain `string`.
-- **Breaking for subclass and `final` users:** `WaysdropException` is no longer `final`, so `RecipientPhoneRequiredException` can extend it.
+- `WaysdropException` is no longer `final` (needed to subclass it), so `RecipientPhoneRequiredException` can extend it.
 
 ## 2.0.0 (API 3.0.0)
 
