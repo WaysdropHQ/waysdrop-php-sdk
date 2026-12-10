@@ -113,7 +113,7 @@ final class Client
     /**
      * Create (`weight` {value, unit} required) or edit (`packageId`) a package.
      *
-     * @param array{packageId?: string, name?: string, quantity?: int, weight?: PackageWeightInput, packageType?: string, description?: string, value?: float, inputCurrency?: string, image?: string} $body
+     * @param array{packageId?: string, name?: string, quantity?: int, weight?: PackageWeightInput, packageType?: string, description?: string|null, value?: float, inputCurrency?: string, image?: string} $body
      * @return DeliveryPackage
      */
     public function createOrUpdatePackage(array $body, ?string $currency = null): mixed
