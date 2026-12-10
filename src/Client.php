@@ -26,6 +26,10 @@ use GuzzleHttp\Exception\ServerException;
  * @phpstan-import-type PricingResponse from Types\ResponseTypes
  * @phpstan-import-type RouteDataResponse from Types\ResponseTypes
  * @phpstan-import-type StateLocation from Types\ResponseTypes
+ * @phpstan-import-type DeliveryStopsRequest from Types\ResponseTypes
+ * @phpstan-import-type CreateMultiStopDelivery from Types\ResponseTypes
+ * @phpstan-import-type MultiStopQuote from Types\ResponseTypes
+ * @phpstan-import-type MultiStopDeliveryResult from Types\ResponseTypes
  */
 final class Client
 {
@@ -161,7 +165,57 @@ final class Client
     /** @return DeliveryDetail */
     public function getDelivery(string $deliveryId, ?string $currency = null): mixed
     {
-        return $this->get("api/deliveries/{$deliveryId}", $this->currencyQuery($currency));
+        return $this->get('api/deliveries/' . rawurlencode($deliveryId), $this->currencyQuery($currency));
+    }
+
+    /**
+     * Price up to 10 pickups and 20 drop-offs as one delivery (`POST /api/deliveries/quote`).
+     * Free. Sends the body as given: no currency in the query or the body, no idempotency key.
+     *
+     * Either/or rules (not checked here): `urgency: 'SCHEDULED'` always comes with a `slot`
+     * and the other urgencies never do; each `courier` carries the id its `mode` needs. The
+     * quote checks phones only on drop-offs with `payOnDelivery`; the create checks them all.
+     *
+     * @param DeliveryStopsRequest $body
+     * @return MultiStopQuote
+     */
+    public function quoteMultiStopDelivery(array $body): array
+    {
+        /** @var MultiStopQuote */
+        return $this->request('POST', 'api/deliveries/quote', body: $body);
+    }
+
+    /**
+     * Book a quote (`quoteId`) or the stops (`pickups` + `dropoffs`) (`POST /api/deliveries`).
+     *
+     * `$idempotencyKey` is required (`^[A-Za-z0-9_.:-]{1,255}$`, checked before any request):
+     * use one per booking and reuse it on every retry. `$currency` goes in the query (else the
+     * client's display currency); the body never carries a currency.
+     *
+     * Either/or rules (not checked here): send `quoteId` OR the stops, and beside `quoteId`
+     * none of `pickups`, `dropoffs`, `keepOrder`, `fleetTypeId`, `urgency`, `slot`, `timeZone`,
+     * `feePayer` or `courier`; `payment.method` `WALLET` may carry `walletCurrency` and never
+     * `callbackUrl`, `CHECKOUT` never `walletCurrency`; `SCHEDULED` always with a `slot`.
+     * `requireDeliveryProofCode: false` is ignored when any drop-off has `payOnDelivery`.
+     * A 422 `RECIPIENT_PHONE_REQUIRED` throws `RecipientPhoneRequiredException`.
+     *
+     * @param CreateMultiStopDelivery $body
+     * @return MultiStopDeliveryResult
+     * @throws \InvalidArgumentException when the idempotency key is malformed (nothing is sent)
+     */
+    public function createMultiStopDelivery(array $body, string $idempotencyKey, ?string $currency = null): array
+    {
+        if (preg_match('/^[A-Za-z0-9_.:-]{1,255}$/D', $idempotencyKey) !== 1) {
+            throw new \InvalidArgumentException('idempotencyKey must match ^[A-Za-z0-9_.:-]{1,255}$');
+        }
+        /** @var MultiStopDeliveryResult */
+        return $this->request(
+            'POST',
+            'api/deliveries',
+            body: $body,
+            query: $this->currencyQuery($currency),
+            headers: ['Idempotency-Key' => $idempotencyKey],
+        );
     }
 
     /** @return array<string, mixed> */
@@ -183,10 +237,19 @@ final class Client
         return $this->request('POST', $path, body: $body, query: $this->currencyQuery($currency));
     }
 
-    /** @param array<string, mixed> $body @param array<string, mixed> $query */
-    private function request(string $method, string $path, array $body = [], array $query = []): mixed
+    /**
+     * @param array<string, mixed> $body
+     * @param array<string, mixed> $query
+     * @param array<string, string> $headers Per-request headers; `api-key` and `Accept` are never overridden
+     */
+    private function request(string $method, string $path, array $body = [], array $query = [], array $headers = []): mixed
     {
         $options = [];
+        foreach ($headers as $name => $value) {
+            if (!in_array(strtolower($name), ['api-key', 'accept'], true)) {
+                $options['headers'][$name] = $value;
+            }
+        }
         if ($body !== []) {
             $options['json'] = $body;
         }
@@ -236,12 +299,19 @@ final class Client
         /** @var array<string, mixed> $data */
         $data = json_decode((string) $response->getBody(), true) ?: [];
         $message = is_string($data['message'] ?? null) ? $data['message'] : $response->getReasonPhrase();
-        throw new WaysdropException(
+        $details = is_array($data['details'] ?? null) ? $data['details'] : null;
+        $retryAfter = $response->getHeaderLine('Retry-After');
+        $args = [
             $message,
             (int) ($data['statusCode'] ?? $response->getStatusCode()),
-            is_array($data['details'] ?? null) ? $data['details'] : null,
+            $details,
             is_array($data['quota'] ?? null) ? $data['quota'] : null,
             is_string($data['path'] ?? null) ? $data['path'] : null,
-        );
+            // Delta-seconds only; an HTTP-date is ignored.
+            preg_match('/^[0-9]{1,6}$/D', $retryAfter) === 1 ? (int) $retryAfter : null,
+        ];
+        throw ($details['code'] ?? null) === 'RECIPIENT_PHONE_REQUIRED'
+            ? new RecipientPhoneRequiredException(...$args)
+            : new WaysdropException(...$args);
     }
 }
