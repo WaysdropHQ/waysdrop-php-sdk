@@ -17,6 +17,7 @@ use GuzzleHttp\Exception\ServerException;
  * @phpstan-import-type CreateDeliveryResponse from Types\ResponseTypes
  * @phpstan-import-type DeliveryDetail from Types\ResponseTypes
  * @phpstan-import-type DeliveryPackage from Types\ResponseTypes
+ * @phpstan-import-type PackageWeightInput from Types\ResponseTypes
  * @phpstan-import-type ExchangeRateResponse from Types\ResponseTypes
  * @phpstan-import-type FleetType from Types\ResponseTypes
  * @phpstan-import-type ListDeliveriesResponse from Types\ResponseTypes
@@ -105,7 +106,12 @@ final class Client
         return $this->post("api/request/{$deliveryId}/cancel", []);
     }
 
-    /** @return DeliveryPackage */
+    /**
+     * Create (`weight` {value, unit} required) or edit (`packageId`) a package.
+     *
+     * @param array{packageId?: string, name?: string, quantity?: int, weight?: PackageWeightInput, packageType?: string, description?: string, value?: float, inputCurrency?: string, image?: string} $body
+     * @return DeliveryPackage
+     */
     public function createOrUpdatePackage(array $body, ?string $currency = null): mixed
     {
         return $this->post('api/package', $this->withCurrency($body, $currency), $currency);
