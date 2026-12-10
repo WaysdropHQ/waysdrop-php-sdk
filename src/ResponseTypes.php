@@ -69,12 +69,16 @@ namespace Waysdrop\Types;
  *   value: float|string,
  *   valueDisplay?: DisplayMoney
  * }
+ * Server enums; the API can add values, so each also accepts any string.
+ * @phpstan-type DeliveryType 'P2P'|'ORDER'|'ERRAND'|string
+ * @phpstan-type RouteType 'INTER_CITY'|'INTER_STATE'|'INTER_REGION'|'INTER_COUNTRY'|'INTER_CONTINENT'|string
+ * @phpstan-type DeliveryStatus 'REQUEST_CREATED'|'ASSIGNING'|'REASSIGNING'|'PACKAGE_ASSIGNED'|'AWAITING_COLLECTION'|'PACKAGE_COLLECTED'|'IN_TRANSIT'|'DELIVERED'|'CANCELLED'|'ORDER_ASSIGNED'|'ORDER_CONFIRMED'|'ORDER_COLLECTED'|'AWAITING_CONFIRMATION'|string
  * @phpstan-type DeliverySummary array{
  *   id: string,
  *   trackingId: string,
- *   status: string,
- *   type?: string,
- *   routeType?: string,
+ *   status: DeliveryStatus,
+ *   type?: DeliveryType,
+ *   routeType?: RouteType,
  *   deliveryFee?: float|string,
  *   origin?: GeoLocation,
  *   destination?: GeoLocation
@@ -84,7 +88,11 @@ namespace Waysdrop\Types;
  *   proofs?: list<array<string, mixed>>,
  *   fleetType?: FleetType,
  *   p2pDelivery?: array<string, mixed>,
- *   courier?: array<string, mixed>
+ *   courier?: array<string, mixed>,
+ *   engine?: DeliveryEngine,
+ *   stops?: list<DeliveryStop>,
+ *   planVersion?: int|null,
+ *   outcome?: DropOutcome|null
  * }
  * @phpstan-type CreateDeliveryResponse array{
  *   id: string,
@@ -132,8 +140,217 @@ namespace Waysdrop\Types;
  *   rate: float
  * }
  * @phpstan-type PaginatedMeta array{total: int, page: int, limit: int, totalPages: int}
- * @phpstan-type ListDeliveriesResponse array{data: list<DeliveryDetail>, meta: PaginatedMeta}
+ * @phpstan-type ListDeliveriesResponse array{data: list<DeliveryListItem>, meta: PaginatedMeta}
  * @phpstan-type WebhookEnvelope array{event: string, data: array<string, mixed>}
+ *
+ * Multi-stop money: integer minor units in a string (see Waysdrop\Money).
+ * @phpstan-type MoneyWire array{amountMinor: string, currency: string}
+ * @phpstan-type MoneyInput array{amountMinor: string, currency: string}
+ *
+ * Multi-stop request shapes. Arrays are sent as given; the either/or rules are in the
+ * method docblocks of Client::quoteMultiStopDelivery() and createMultiStopDelivery().
+ * @phpstan-type ClientRef string
+ * @phpstan-type AddressPinSource 'CONFIRMED_PIN'|'GPS'|'PLACE'|'GEOCODE'
+ * @phpstan-type StopAddressInput array{
+ *   id?: string,
+ *   address?: string,
+ *   floor?: string,
+ *   lat?: float,
+ *   lon?: float,
+ *   googlePlaceId?: string,
+ *   pinSource?: AddressPinSource,
+ *   gpsAccuracyM?: int,
+ *   gpsFixAt?: string,
+ *   landmark?: string|null,
+ *   deliveryInstructions?: string|null,
+ *   contactName?: string,
+ *   contactPhone?: string,
+ *   contactEmail?: string,
+ *   additionalNote?: string
+ * }
+ * @phpstan-type StopContact array{name?: string, phone?: string}
+ * @phpstan-type RecipientContact array{name?: string, phone?: string, shareTracking?: bool}
+ * @phpstan-type PickupPackageInput array{ref: ClientRef, packageId: string}
+ * @phpstan-type PickupInput array{
+ *   ref: ClientRef,
+ *   address: StopAddressInput,
+ *   contact?: StopContact,
+ *   packages: list<PickupPackageInput>,
+ *   windowStart?: string,
+ *   windowEnd?: string
+ * }
+ * @phpstan-type DropoffPayOnDeliveryInput array{amount: MoneyInput, remitTo?: 'MY_WALLET'|'COURIER_WALLET'}
+ * @phpstan-type DeliverySlotInput array{date: string, window: string}
+ * @phpstan-type UrgencyType 'PRIORITY'|'STANDARD'|'SCHEDULED'
+ * SCHEDULED always with a slot; the others never.
+ * @phpstan-type DeliveryTiming array{urgency?: 'PRIORITY'|'STANDARD'}|array{urgency: 'SCHEDULED', slot: DeliverySlotInput}
+ * @phpstan-type CourierChoice array{mode: 'ANYONE'}|array{mode: 'SAVED', courierProfileIds?: list<string>}|array{mode: 'COMPANY', companyProfileId: string}|array{mode: 'SPECIFIC', courierProfileId: string}
+ * @phpstan-type DropoffInput array{
+ *   address: StopAddressInput,
+ *   recipient?: RecipientContact,
+ *   packageRefs: list<ClientRef>,
+ *   payOnDelivery?: DropoffPayOnDeliveryInput,
+ *   windowStart?: string,
+ *   windowEnd?: string,
+ *   fleetTypeId?: string,
+ *   courier?: CourierChoice
+ * }&DeliveryTiming
+ * @phpstan-type DeliveryStopsRequest array{
+ *   pickups: list<PickupInput>,
+ *   dropoffs: list<DropoffInput>,
+ *   keepOrder?: bool,
+ *   fleetTypeId?: string,
+ *   timeZone?: string,
+ *   feePayer?: 'CREATOR'|'RECIPIENT'|'SPLIT',
+ *   courier?: CourierChoice
+ * }&DeliveryTiming
+ * @phpstan-type CreateFromQuote array{quoteId: string}
+ * @phpstan-type CreateFromStops DeliveryStopsRequest
+ * @phpstan-type MultiStopPaymentInput array{payment: array{method: 'WALLET', walletCurrency?: string}}|array{payment: array{method: 'CHECKOUT'}, callbackUrl?: string}
+ * @phpstan-type MultiStopCreateOptions array{
+ *   externalReference?: string,
+ *   note?: string,
+ *   requireCollectionProofCode?: bool,
+ *   requireDeliveryProofCode?: bool,
+ *   notifyRecipients?: bool
+ * }
+ * @phpstan-type CreateMultiStopDelivery (CreateFromQuote|CreateFromStops)&MultiStopPaymentInput&MultiStopCreateOptions
+ *
+ * Multi-stop quote (response of the quote route). The quote address uses `lng`; delivery reads use `lon`.
+ * @phpstan-type QuoteStopAddress array{addressLine1: string, floor?: string, lat: float, lng: float, landmark?: string}
+ * @phpstan-type QuoteStopBase array{
+ *   ref: string,
+ *   position: int,
+ *   status: 'PENDING',
+ *   inputRef?: string,
+ *   address: QuoteStopAddress,
+ *   windowStart?: string,
+ *   windowEnd?: string,
+ *   serviceS: int,
+ *   packageIds: list<string>
+ * }
+ * An unknown kind keeps the base fields.
+ * @phpstan-type QuoteStop (QuoteStopBase&array{kind: 'PICKUP'})|(QuoteStopBase&array{kind: 'DROPOFF', pickupRefs: list<string>, feeShare: MoneyWire})|(QuoteStopBase&array{kind: 'RETURN', pickupRefs: list<string>})|(QuoteStopBase&array{kind: string})
+ * @phpstan-type QuoteLeg array{seq: int, fromRef: string, toRef: string, distanceM: int, durationS: int, source: string}
+ * @phpstan-type QuotePlan array{
+ *   version: int,
+ *   algorithm: string,
+ *   stops: list<QuoteStop>,
+ *   legs: list<QuoteLeg>,
+ *   totalDistanceM: int,
+ *   etaS: int,
+ *   degraded: bool,
+ *   optimizedSavingsM?: int
+ * }
+ * @phpstan-type PriceLine array{
+ *   code: 'DISTANCE'|'EXTRA_STOPS'|'WEIGHT'|'SURCHARGE'|'PROMO'|'PACKAGE_HANDLING'|'PRIORITY'|string,
+ *   label: string,
+ *   amount: MoneyWire
+ * }
+ * @phpstan-type MultiStopQuote array{
+ *   quoteId: string,
+ *   expiresAt: string,
+ *   currency: string,
+ *   routeType: RouteType,
+ *   fleetTypeId: string|null,
+ *   urgency: UrgencyType|null,
+ *   slot: array{date: string, window: string, timeZone?: string}|null,
+ *   plan: QuotePlan,
+ *   priceLines: list<PriceLine>,
+ *   total: MoneyWire,
+ *   perStopShare: list<array{ref: string, amount: MoneyWire}>,
+ *   courier: array{matching: 'ANYONE'|'SPECIFIC'|'MERCHANT_SPECIAL_COURIERS'|string, courierProfileIds: list<string>},
+ *   feePayer: array{payer: 'CREATOR'|'RECIPIENT'|'SPLIT', creatorDue: MoneyWire, recipientDue: MoneyWire}
+ * }
+ *
+ * Delivery reads and the create result.
+ * @phpstan-type DeliveryEngine 'V2'|'LEGACY'
+ * @phpstan-type DropOutcome 'ALL'|'SOME'|'NONE'
+ * Every key is optional (getDelivery drops `city`; webhooks include it).
+ * @phpstan-type DeliveryStopAddress array{
+ *   id?: string,
+ *   label?: string|null,
+ *   addressLine1?: string,
+ *   addressLine2?: string|null,
+ *   floor?: string|null,
+ *   city?: string|null,
+ *   state?: string|null,
+ *   region?: string|null,
+ *   country?: string|null,
+ *   countryCode?: string|null,
+ *   zipCode?: string|null,
+ *   lat?: float|null,
+ *   lon?: float|null,
+ *   contactName?: string|null,
+ *   contactPhone?: string|null,
+ *   contactEmail?: string|null,
+ *   note?: string|null
+ * }
+ * One stop of a V2 delivery (also data.object of delivery.stop.* v2 webhooks). `sequence` is
+ * the stop number, not the visiting order: the array order is.
+ * @phpstan-type DeliveryStop array{
+ *   object: 'delivery_stop',
+ *   id: string,
+ *   deliveryId: string,
+ *   trackingId: string|null,
+ *   sequence: int,
+ *   kind: 'PICKUP'|'DROPOFF'|'RETURN'|'HANDOVER'|string,
+ *   status: 'PENDING'|'EN_ROUTE'|'ARRIVED'|'COMPLETED'|'FAILED'|'SKIPPED'|'CANCELLED'|string,
+ *   address: DeliveryStopAddress|null,
+ *   arrivedAt: string|null,
+ *   completedAt: string|null,
+ *   failedReason: 'RECIPIENT_UNREACHABLE'|'ADDRESS_NOT_FOUND'|'RECIPIENT_REFUSED'|'ACCESS_DENIED'|'UNSAFE'|'OTHER'|string|null
+ * }
+ * A row of GET /api/deliveries.
+ * @phpstan-type DeliveryListItem array{
+ *   id: string,
+ *   trackingId: string|null,
+ *   status: DeliveryStatus,
+ *   type: DeliveryType,
+ *   createdAt: string,
+ *   deliveryFee: string,
+ *   deliveryFeeDisplay: DisplayMoney,
+ *   p2pDelivery: array{id: string, totalValue: string, totalValueDisplay: DisplayMoney}|null,
+ *   engine: DeliveryEngine,
+ *   stopCount: int
+ * }
+ * @phpstan-type WalletDebit array{
+ *   amount: MoneyWire,
+ *   covers: MoneyWire,
+ *   fx: array{rateUsdToLocal: string|null, source: string|null, capturedAt: string|null}
+ * }
+ * All keys optional, snake_case as the API sends them.
+ * @phpstan-type HostedCheckoutSession array{
+ *   reference?: string,
+ *   checkout_url?: string,
+ *   authorization_url?: string,
+ *   access_code?: string,
+ *   processor?: 'PAYSTACK'|'NOMBA'|'STRIPE'|string,
+ *   charge_currency?: string,
+ *   charge_amount?: float|int,
+ *   amount_usd?: float|int
+ * }
+ * Every key but `status` is optional: a replay after 24 h returns only `status` (and `debits`).
+ * @phpstan-type MultiStopPayment array{
+ *   status: 'PAID',
+ *   reference?: string,
+ *   payer?: string,
+ *   due?: MoneyWire,
+ *   packageValue?: array{amount: MoneyWire, debits: list<WalletDebit>},
+ *   debits?: list<WalletDebit>,
+ *   walletChannel?: 'MERCHANT'|'PRIMARY'
+ * }|array{
+ *   status: 'PENDING',
+ *   reference?: string,
+ *   payer?: string,
+ *   due?: MoneyWire,
+ *   packageValue?: array{amount: MoneyWire, debits: list<WalletDebit>},
+ *   checkoutUrl?: string|null,
+ *   hostedCheckout?: HostedCheckoutSession
+ * }
+ * @phpstan-type RecipientPayment array{status: 'PENDING'|'PAID'|'EXPIRED'|'FAILED', amount: MoneyWire, checkoutUrl: string|null}
+ * `payment` and `recipient` are null when externalReference matched a delivery you already made.
+ * @phpstan-type MultiStopDeliveryResult array{engine: 'V2', delivery: DeliveryDetail, payment: MultiStopPayment, recipient: RecipientPayment|null}|array{engine: DeliveryEngine, delivery: DeliveryDetail, payment: null, recipient: null}
  */
 final class ResponseTypes
 {

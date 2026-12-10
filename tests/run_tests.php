@@ -6,9 +6,13 @@ declare(strict_types=1);
 require __DIR__ . '/../src/Util.php';
 require __DIR__ . '/../src/Webhooks.php';
 require __DIR__ . '/../src/WaysdropException.php';
+require __DIR__ . '/../src/RecipientPhoneRequiredException.php';
+require __DIR__ . '/../src/Money.php';
 
 use Waysdrop\Util;
 use Waysdrop\Webhooks;
+use Waysdrop\Money;
+use Waysdrop\RecipientPhoneRequiredException;
 use Waysdrop\WaysdropException;
 
 $fixture = json_decode(
@@ -41,6 +45,46 @@ $sizeErr = new WaysdropException('Package size is no longer accepted', 400, ['co
 if ($sizeErr->apiCode() !== 'PACKAGE_SIZE_REMOVED' || $err->apiCode() !== null) {
     fwrite(STDERR, "apiCode failed\n");
     exit(1);
+}
+$phone = new RecipientPhoneRequiredException(
+    'Add the phone',
+    422,
+    ['code' => 'RECIPIENT_PHONE_REQUIRED', 'field' => 'dropoffs[2].recipient.phone', 'reason' => WaysdropException::DROP_CODE_UNREACHABLE],
+    null,
+    null,
+    2,
+);
+if (
+    !$phone instanceof WaysdropException
+    || $phone->field !== 'dropoffs[2].recipient.phone'
+    || $phone->dropoffIndex !== 2
+    || $phone->reason() !== 'DROP_CODE_UNREACHABLE'
+    || $phone->retryAfterSeconds !== 2
+    || !WaysdropException::isCode($phone, 'RECIPIENT_PHONE_REQUIRED')
+    || count(WaysdropException::MULTI_STOP_ERROR_STATUS) !== 32
+) {
+    fwrite(STDERR, "RecipientPhoneRequiredException failed\n");
+    exit(1);
+}
+$bare = new RecipientPhoneRequiredException('Add the phone', 422, ['code' => 'RECIPIENT_PHONE_REQUIRED']);
+if ($bare->field !== 'dropoffs.recipient.phone' || $bare->dropoffIndex !== null || $err->retryAfterSeconds !== null) {
+    fwrite(STDERR, "default field failed\n");
+    exit(1);
+}
+if (
+    Money::minorUnits(1500000, 'NGN') !== ['amountMinor' => '1500000', 'currency' => 'NGN']
+    || Money::parseMinorUnits(['amountMinor' => '-250', 'currency' => 'NGN']) !== '-250'
+) {
+    fwrite(STDERR, "money failed\n");
+    exit(1);
+}
+foreach ([fn () => Money::minorUnits(-1, 'NGN'), fn () => Money::minorUnits(1, 'ngn'), fn () => Money::parseMinorUnits(['amountMinor' => '01', 'currency' => 'NGN'])] as $bad) {
+    try {
+        $bad();
+        fwrite(STDERR, "expected InvalidArgumentException\n");
+        exit(1);
+    } catch (InvalidArgumentException) {
+    }
 }
 $types = file_get_contents(__DIR__ . '/../src/ResponseTypes.php');
 if (str_contains($types, 'size:') || !str_contains($types, 'weightDetail?: PackageWeightDetail')) {
