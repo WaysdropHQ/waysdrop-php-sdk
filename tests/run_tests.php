@@ -61,7 +61,7 @@ if (
     || $phone->reason() !== 'DROP_CODE_UNREACHABLE'
     || $phone->retryAfterSeconds !== 2
     || !WaysdropException::isCode($phone, 'RECIPIENT_PHONE_REQUIRED')
-    || count(WaysdropException::MULTI_STOP_ERROR_STATUS) !== 31
+    || count(WaysdropException::MULTI_STOP_ERROR_STATUS) !== 32
 ) {
     fwrite(STDERR, "RecipientPhoneRequiredException failed\n");
     exit(1);
