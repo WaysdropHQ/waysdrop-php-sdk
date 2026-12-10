@@ -15,4 +15,11 @@ final class WaysdropException extends \RuntimeException
     ) {
         parent::__construct($message, $statusCode);
     }
+
+    /** The API's machine-readable code from details.code (e.g. PACKAGE_SIZE_REMOVED), or null. */
+    public function apiCode(): ?string
+    {
+        $code = $this->details['code'] ?? null;
+        return is_string($code) ? $code : null;
+    }
 }

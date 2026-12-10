@@ -53,13 +53,20 @@ namespace Waysdrop\Types;
  *   origin: GeoLocation,
  *   destination: GeoLocation
  * }
+ * Package weight unit: 1 t = 1000 kg; 1 l counts as 0.98 kg.
+ * @phpstan-type PackageWeightUnit 'kg'|'g'|'lb'|'t'|'l'
+ * The `weight` of a createOrUpdatePackage body (required on create). Package
+ * `size` was removed in API 3.0.0: a body carrying it is 400 PACKAGE_SIZE_REMOVED.
+ * @phpstan-type PackageWeightInput array{value: string|float, unit: PackageWeightUnit}
+ * The weight as entered; kg (an estimate) when no unit was stored.
+ * @phpstan-type PackageWeightDetail array{kg: string, display: array{value: string, unit: PackageWeightUnit}}
  * @phpstan-type DeliveryPackage array{
  *   id: string,
  *   name: string,
  *   quantity: int,
  *   weight: float|string,
+ *   weightDetail?: PackageWeightDetail,
  *   value: float|string,
- *   size: string,
  *   valueDisplay?: DisplayMoney
  * }
  * @phpstan-type DeliverySummary array{
