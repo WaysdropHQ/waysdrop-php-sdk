@@ -192,6 +192,78 @@ try {
 - **Money** is `MoneyWire` (`amountMinor` is an integer string). Use `Money::parseMinorUnits` and `Money::minorUnits`; never parse it as a float.
 - **Reads:** `getDelivery` returns `engine`. A `V2` delivery has `stops` (visiting order), `planVersion` and `outcome` (`ALL`, `SOME` or `NONE` of the drop-offs completed, once delivered). `listDeliveries` items have `engine` and `stopCount`.
 
+### Storefront (sell your own store on your own site)
+
+`$client->storefront` is the Storefront API (`/api/stores`, API 3.1.0): your account's own stores only, secret key only, from your server. Lists are `['items' => [...], 'page' => ['limit' => ..., 'nextCursor' => ...]]`; pass `nextCursor` back as `cursor`. Money is `['amountMinor' => ..., 'currency' => ...]` (use `Money::parseMinorUnits`). These routes never take the client's display currency: pass `currency` where a call has it. A key in `$page` or `$params` that the call does not take is refused (`InvalidArgumentException`), because the routes answer 400 to unknown query fields. A malformed `$idempotencyKey`, or an empty `$shopperToken` where a route needs one, throws `InvalidArgumentException` before any request. The shopper token is sent as `X-Shopper-Token`, never in the URL.
+
+| SDK method                                                               | HTTP                                    | Returns                         |
+| ------------------------------------------------------------------------ | --------------------------------------- | ------------------------------- |
+| `catalogue->listStores(array $page = [])`                                | `GET /api/stores`                       | page of `StorefrontStore`       |
+| `catalogue->getStore($storeId)`                                          | `GET /api/stores/{storeId}`             | `StorefrontStore`               |
+| `catalogue->listBranches($storeId, array $page = [])`                    | `GET .../branches`                      | page of `StorefrontBranch`      |
+| `catalogue->listProducts($storeId, array $params = [])`                  | `GET .../products`                      | page of `StorefrontProduct`     |
+| `catalogue->getProduct($storeId, $idOrSlug, ?string $currency = null)`   | `GET .../products/{idOrSlug}`           | `StorefrontProduct`             |
+| `catalogue->listOffers($storeId, array $params = [])`                    | `GET .../offers`                        | page of `StorefrontOffer`       |
+| `catalogue->syncProducts($storeId, array $body, string $idempotencyKey)` | `POST .../products/sync`                | `StorefrontProductSyncResult`   |
+| `stock->list($storeId, $branchId, array $page = [])`                     | `GET .../branches/{branchId}/stock`     | page of `StorefrontBranchStock` |
+| `stock->set($storeId, $branchId, array $rows, string $idempotencyKey)`   | `PUT .../branches/{branchId}/stock`     | `StorefrontStockPushResult`     |
+| `shoppers->sendCode($storeId, array $body)`                              | `POST .../shoppers/login-code`          | `StorefrontLoginCodeSent`       |
+| `shoppers->verify($storeId, array $body)`                                | `POST .../shoppers/verify`              | `StorefrontShopperSession`      |
+| `shoppers->me($storeId, string $shopperToken, array $page = [])`         | `GET .../shoppers/me`                   | `StorefrontShopper`             |
+| `orders->quote($storeId, array $body, ?string $shopperToken = null)`     | `POST .../quote`                        | `StorefrontBagQuote`            |
+| `orders->create($storeId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../orders`          | `StorefrontOrderPlaced`         |
+| `orders->get($storeId, $orderId, ?string $shopperToken = null)`          | `GET .../orders/{orderId}`              | `StorefrontOrder`               |
+| `returns->get($storeId, $orderId, string $shopperToken)`                 | `GET .../orders/{orderId}/return`       | `StorefrontReturn`              |
+| `returns->quote($storeId, $orderId, array $body, string $shopperToken)`  | `POST .../orders/{orderId}/return/quote` | `StorefrontReturnQuote`        |
+| `returns->book($storeId, $orderId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../orders/{orderId}/return` | `StorefrontReturn` |
+
+A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` on every call except `catalogue->listStores()` (`WaysdropException::isCode($e, 'STORE_NOT_TRADING')`).
+
+```php
+use Waysdrop\WaysdropException;
+
+$sf = $client->storefront;
+$storeId = '0193b2f4-0000-7000-8000-00000000b001';
+
+// Stock: send `expected` (the count you read) so a sale on Waysdrop since then is never undone.
+$pushed = $sf->stock->set($storeId, $storeId, [['sku' => 'BX-M-BLK', 'available' => 7, 'expected' => 5]], bin2hex(random_bytes(16)));
+foreach ($pushed['items'] as $row) {
+    if ($row['status'] === 'CONFLICT') {
+        // $row['index']: Waysdrop's count is now $row['available']; read again
+    }
+}
+
+// Sign the shopper in, quote, order.
+$sent = $sf->shoppers->sendCode($storeId, ['phone' => '+2348000000000', 'shopperIp' => $ip]);
+$token = $sf->shoppers->verify($storeId, ['phone' => '+2348000000000', 'loginId' => $sent['loginId'], 'code' => $code])['shopperToken'];
+
+$items = [['variantId' => '0193b2f4-0000-7000-8000-00000000e301', 'quantity' => 1]];
+$delivery = ['method' => 'DELIVERY', 'address' => ['address' => '1 Example Road, Ikeja'], 'speed' => 'STANDARD'];
+$quote = $sf->orders->quote($storeId, ['items' => $items, 'delivery' => $delivery], $token);
+
+$checkoutKey = bin2hex(random_bytes(16)); // one per checkout, reused on every retry
+try {
+    $placed = $sf->orders->create($storeId, [
+        'items' => $items,
+        'delivery' => $delivery,
+        'expectedTotalMinor' => $quote['expectedTotalMinor'],
+        'currency' => $quote['currency'],
+        'returnUrl' => 'https://shop.example/thanks',
+        'cancelUrl' => 'https://shop.example/bag',
+    ], $token, $checkoutKey);
+    // send the shopper to $placed['paymentUrl']; on return, read the order: the return is not proof of payment
+} catch (WaysdropException $e) {
+    if (WaysdropException::isCode($e, 'TOTAL_CHANGED')) {
+        // quote again and show the new total
+    }
+}
+```
+
+- **One thing per request shape** (PHPStan shapes in `Types\StorefrontTypes`; the SDK sends what you give it): a stock row names one of `sku`, `variantId` and `productId` (the server answers `ONE_IDENTIFIER` otherwise); a bag item is a `variantId` (with an optional `productId`) or a `productId` alone; a delivery is `DELIVERY` (no date or slot), `DELIVERY` with `speed: SCHEDULED` plus `date` and `slot`, or `PICKUP` (`branchId` and `notes` only); a sign-in contact is exactly one of `phone` and `email`. An empty map such as a variant's `options` encodes as `[]`: send `new \stdClass()` instead.
+- **Row results are not errors:** `stock->set()` and `catalogue->syncProducts()` answer 200 even when rows fail; read each row's `status` and `error`.
+- **Errors:** `ErrorCodes::STOREFRONT` maps each `details.code` to its HTTP status; `$e->retryAfterSeconds` is the `Retry-After` of a 429.
+- **Webhooks (v2):** `Webhooks::STOREFRONT_EVENT_TYPES` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`). After you verify the signature of the raw body, `Webhooks::isStorefrontWebhookEvent($event, 'inventory.updated')` checks the type of a decoded event (a type check only). An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `data.object.reload` again.
+
 ### Wallet & payments
 
 | Method                                                  | HTTP                                            |

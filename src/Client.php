@@ -33,6 +33,12 @@ use GuzzleHttp\Exception\ServerException;
  */
 final class Client
 {
+    /**
+     * The Storefront API (`/api/stores`): sell your own stores on your own site. Secret key only.
+     * Its routes never take the client's display currency: pass `currency` where a call has it.
+     */
+    public readonly Storefront\Storefront $storefront;
+
     private HttpClient $http;
     private string $displayCurrency;
 
@@ -54,6 +60,7 @@ final class Client
                 'X-Correlation-Id' => $correlationId,
             ]),
         ]);
+        $this->storefront = new Storefront\Storefront($this->storefrontSend(...));
     }
 
     /** @return AccountSummary */
@@ -225,6 +232,18 @@ final class Client
         return $this->get("api/payments/by-external-reference/{$encoded}");
     }
 
+    /**
+     * The transport of `$client->storefront`: the query is a ready string (a repeated name
+     * stays repeated) and the display currency is never added.
+     *
+     * @param array<string, mixed> $body
+     * @param array<string, string> $headers
+     */
+    private function storefrontSend(string $method, string $path, string $query, array $body, array $headers): mixed
+    {
+        return $this->request($method, $path, body: $body, query: $query, headers: $headers);
+    }
+
     /** @param array<string, mixed> $query */
     private function get(string $path, array $query = []): mixed
     {
@@ -239,10 +258,10 @@ final class Client
 
     /**
      * @param array<string, mixed> $body
-     * @param array<string, mixed> $query
+     * @param array<string, mixed>|string $query A ready query string is sent as is
      * @param array<string, string> $headers Per-request headers; `api-key` and `Accept` are never overridden
      */
-    private function request(string $method, string $path, array $body = [], array $query = [], array $headers = []): mixed
+    private function request(string $method, string $path, array $body = [], array|string $query = [], array $headers = []): mixed
     {
         $options = [];
         foreach ($headers as $name => $value) {
@@ -253,7 +272,7 @@ final class Client
         if ($body !== []) {
             $options['json'] = $body;
         }
-        if ($query !== []) {
+        if ($query !== [] && $query !== '') {
             $options['query'] = $query;
         }
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased (API 3.1.0)
+
+- **Storefront API** as `$client->storefront`, grouped as `catalogue` (stores, branches, products, offers, product sync), `stock` (read, and set with `expected`), `shoppers` (sign-in code, verify, `me`), `orders` (quote, create, get) and `returns` (get, quote, book). Request and response shapes are PHPStan types in `Types\StorefrontTypes` (a stock row, a bag item, a delivery and a sign-in contact are unions of the valid shapes).
+- The shopper token is passed per call (`$shopperToken`, sent as `X-Shopper-Token`); routes that need it throw `InvalidArgumentException` without one, before any request. `stock->set()`, `catalogue->syncProducts()`, `orders->create()` and `returns->book()` need an `$idempotencyKey`, checked the same way. A key in `$page` or `$params` that a call does not take is refused.
+- `ErrorCodes::STOREFRONT` (each Storefront `details.code` with its HTTP status). A store that is suspended, inactive or switched off is `403 STORE_NOT_TRADING` on every call except `catalogue->listStores()`.
+- Storefront webhook v2 types: `Webhooks::STOREFRONT_EVENT_TYPES` and `Webhooks::isStorefrontWebhookEvent()`.
+
 ## 2.1.0 (API 3.0.0)
 
 - **Multi-stop deliveries:** `quoteMultiStopDelivery($body)` (`POST /api/deliveries/quote`) and `createMultiStopDelivery($body, $idempotencyKey, $currency = null)` (`POST /api/deliveries`, `Idempotency-Key` required and checked before any request). Request shapes (PHPStan, in `ResponseTypes`): a quote **or** stops, `WALLET` with `walletCurrency` or `CHECKOUT` with `callbackUrl`, `SCHEDULED` only with a `slot`, and a `CourierChoice` that requires each mode's id.
