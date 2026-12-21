@@ -105,7 +105,8 @@ final class Catalogue
     }
 
     /**
-     * `GET .../offers`.
+     * `GET .../offers`: offers checkout applies by itself and the store pays for (never Waysdrop-funded ones),
+     * audiences `EVERYONE` and `PAST_BUYERS` only, so a page can be short.
      *
      * @param ListStorefrontOffersParams $params
      * @return array{items: list<StorefrontOffer>, page: StorefrontPageInfo}
