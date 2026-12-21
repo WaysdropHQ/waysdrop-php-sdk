@@ -299,6 +299,34 @@ $envelope = Webhooks::parseWebhook($rawBody);
 // $envelope['event'], $envelope['data']
 ```
 
+### Webhooks v2 (`Waysdrop-Signature`)
+
+v2 deliveries are signed per endpoint: the header is `t=<unix seconds>,v1=<hex>[,v1=<hex>]`, where `v1` is the lowercase hex HMAC-SHA256 (key: the whole `whsec_...` secret string, prefix included) of `"<t>.<raw body>"`. Verify the **raw** request body (the exact bytes received), never a re-encoded one.
+
+```php
+use Waysdrop\WebhookSignatureException;
+use Waysdrop\Webhooks;
+
+try {
+    $event = Webhooks::constructWebhookEventV2(
+        file_get_contents('php://input'),
+        $_SERVER['HTTP_WAYSDROP_SIGNATURE'] ?? null,
+        [getenv('WAYSDROP_WEBHOOK_SECRET') ?: null, getenv('WAYSDROP_WEBHOOK_SECRET_PREVIOUS') ?: null],
+    );
+} catch (WebhookSignatureException $e) {
+    // $e->reason: MISSING_HEADER, NO_SECRETS, MALFORMED_HEADER,
+    // TIMESTAMP_OUT_OF_TOLERANCE, SIGNATURE_MISMATCH or INVALID_JSON
+    http_response_code(400);
+    exit;
+}
+```
+
+- `Webhooks::verifyWebhookV2($rawBody, $header, $secrets, $toleranceSeconds = 300, $now = null)` only verifies; `constructWebhookEventV2` verifies, then decodes the body (`INVALID_JSON` when it is signed but not a UTF-8 JSON object or list).
+- `$secrets` is one secret, a list, or `null`. Pass every live secret during a rotation (current and previous): the header carries one `v1` per active secret, and every secret is compared with every `v1` in constant time (`hash_equals`). Empty or unset secrets are skipped (none left is `NO_SECRETS`).
+- The timestamp must be within `$toleranceSeconds` (default 300, both past and future). `$now` returns unix **seconds**, for tests. A bad option throws `InvalidArgumentException`, never passes.
+- The exception message never contains the body, the header, a signature or a secret. Do not log them either. `WebhookSignatureException::is($e, $reason = null)` checks the type and optionally the reason.
+- `Webhooks::verifySignature` (the v1 API-key webhooks) is unchanged.
+
 ---
 
 ## Types

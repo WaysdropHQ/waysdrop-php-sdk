@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.3.0 (unreleased)
+
+- **Webhooks v2 verification:** `Webhooks::verifyWebhookV2($rawBody, $header, $secrets, $toleranceSeconds = 300, $now = null)` and `Webhooks::constructWebhookEventV2(...)` (verify, then decode) check the `Waysdrop-Signature` header (`t=<unix seconds>,v1=<hex>[,v1=<hex>]`) against the raw body with `hash_equals`. Several secrets are accepted for a rotation. A failure throws `WebhookSignatureException` with `$reason` (`MISSING_HEADER`, `NO_SECRETS`, `MALFORMED_HEADER`, `TIMESTAMP_OUT_OF_TOLERANCE`, `SIGNATURE_MISMATCH`, `INVALID_JSON`); bad options throw `InvalidArgumentException`. Same algorithm and vectors as the Node SDK. `verifySignature` (the v1 API-key webhooks) is unchanged.
+
 ## 2.2.0 (API 3.1.0)
 
 - **Storefront API** as `$client->storefront`, grouped as `catalogue` (stores, branches, products, offers, product sync), `stock` (read, and set with `expected`), `shoppers` (sign-in code, verify, `me`), `orders` (quote, create, get) and `returns` (get, quote, book). Request and response shapes are PHPStan types in `Types\StorefrontTypes` (a stock row, a bag item, a delivery and a sign-in contact are unions of the valid shapes).
