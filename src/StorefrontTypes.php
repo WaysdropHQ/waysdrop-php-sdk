@@ -123,7 +123,9 @@ namespace Waysdrop\Types;
  *
  * Stock
  * @phpstan-type StorefrontBranchStock array{productId: string|null, variantId: string|null, sku: string|null, available: int|null, stockState: StorefrontStockState}
- * Exactly one identifier per row. `expected` is the `available` you last read (compare-and-set).
+ * Exactly one identifier per row. `expected` is the `available` you last read, as listed (min(product, variant)
+ * for a variant capped by its product): the row is set only if the listed figure is still that, read under the
+ * lock. A CONFLICT row's `available` is the current listed figure.
  * @phpstan-type StorefrontStockRow array{sku: string, available: int, expected?: int}|array{variantId: string, available: int, expected?: int}|array{productId: string, available: int, expected?: int}
  * @phpstan-type StorefrontStockRowErrorCode 'STOCK_CHANGED'|'NOT_FOUND'|'AMBIGUOUS_SKU'|'VARIANT_REQUIRED'|'DUPLICATE_ROW'|'ONE_IDENTIFIER'|'TRY_AGAIN'|'REFUSED'|string
  * @phpstan-type StorefrontStockResult array{
