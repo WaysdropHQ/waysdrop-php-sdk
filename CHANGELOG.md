@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0 (unreleased)
+## 2.3.0 (API 3.1.0) - 2026-12-21
 
 - **Webhooks v2 verification:** `Webhooks::verifyWebhookV2($rawBody, $header, $secrets, $toleranceSeconds = 300, $now = null)` and `Webhooks::constructWebhookEventV2(...)` (verify, then decode) check the `Waysdrop-Signature` header (`t=<unix seconds>,v1=<hex>[,v1=<hex>]`) against the raw body with `hash_equals`. Several secrets are accepted for a rotation. A failure throws `WebhookSignatureException` with `$reason` (`MISSING_HEADER`, `NO_SECRETS`, `MALFORMED_HEADER`, `TIMESTAMP_OUT_OF_TOLERANCE`, `SIGNATURE_MISMATCH`, `INVALID_JSON`); bad options throw `InvalidArgumentException`. Same algorithm and vectors as the Node SDK. `verifySignature` (the v1 API-key webhooks) is unchanged.
 
