@@ -373,6 +373,8 @@ final class StorefrontTest extends TestCase
         $this->assertSame(401, ErrorCodes::STOREFRONT['SHOPPER_TOKEN_INVALID']);
         $this->assertSame(403, ErrorCodes::STOREFRONT['STORE_NOT_TRADING']);
         $this->assertSame(503, ErrorCodes::STOREFRONT['PAYMENT_START_FAILED']);
+        // Checkout confirm and buy-now session create answer 409, not 422.
+        $this->assertSame(409, ErrorCodes::STOREFRONT['INSUFFICIENT_STOCK']);
     }
 
     /** @return array<string, array{string}> */
