@@ -105,10 +105,24 @@ final class Client
         return $this->post('api/pricing', $this->withCurrency($body, $currency), $currency);
     }
 
-    /** @return CreateDeliveryResponse */
-    public function createDeliveryRequest(array $body, ?string $currency = null): mixed
+    /**
+     * Create a delivery (`POST /api/request`). `$idempotencyKey` (optional,
+     * `^[A-Za-z0-9_.:-]{1,255}$`, checked before any request) makes a retry safe: use one per
+     * delivery and send the same one on every retry. A repeat returns the first delivery and
+     * charges nothing again; without a key every call creates one.
+     *
+     * @return CreateDeliveryResponse
+     * @throws \InvalidArgumentException when the idempotency key is malformed (nothing is sent)
+     */
+    public function createDeliveryRequest(array $body, ?string $currency = null, ?string $idempotencyKey = null): mixed
     {
-        return $this->post('api/request', $this->withCurrency($body, $currency), $currency);
+        return $this->request(
+            'POST',
+            'api/request',
+            body: $this->withCurrency($body, $currency),
+            query: $this->currencyQuery($currency),
+            headers: $idempotencyKey === null ? [] : Storefront\Request::keyHeaders($idempotencyKey),
+        );
     }
 
     /** @return CancelDeliveryResponse */

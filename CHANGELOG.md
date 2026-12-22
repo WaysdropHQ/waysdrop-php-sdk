@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.4.0 (API 3.1.0) - 2026-12-23
+
+- **Safe retries on `createDeliveryRequest`.** A third, optional argument `$idempotencyKey` sends `Idempotency-Key` on `POST /api/request`. Use one per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again. Never reuse a key for another delivery. The key is `^[A-Za-z0-9_.:-]{1,255}$`, checked before any request, as on the other calls. Calls without a key are unchanged, and every one of them creates a delivery. A malformed key throws `InvalidArgumentException`.
+
 ## 2.3.0 (API 3.1.0) - 2026-12-21
 
 - **Webhooks v2 verification:** `Webhooks::verifyWebhookV2($rawBody, $header, $secrets, $toleranceSeconds = 300, $now = null)` and `Webhooks::constructWebhookEventV2(...)` (verify, then decode) check the `Waysdrop-Signature` header (`t=<unix seconds>,v1=<hex>[,v1=<hex>]`) against the raw body with `hash_equals`. Several secrets are accepted for a rotation. A failure throws `WebhookSignatureException` with `$reason` (`MISSING_HEADER`, `NO_SECRETS`, `MALFORMED_HEADER`, `TIMESTAMP_OUT_OF_TOLERANCE`, `SIGNATURE_MISMATCH`, `INVALID_JSON`); bad options throw `InvalidArgumentException`. Same algorithm and vectors as the Node SDK. `verifySignature` (the v1 API-key webhooks) is unchanged.

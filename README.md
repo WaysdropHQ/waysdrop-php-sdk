@@ -113,10 +113,12 @@ $pricing = $client->getPricing([
 
 | Method                                                  | HTTP                           |
 | ------------------------------------------------------- | ------------------------------ |
-| `createDeliveryRequest(array $body, ?string $currency)` | `POST /api/request`            |
+| `createDeliveryRequest(array $body, ?string $currency, ?string $idempotencyKey)` | `POST /api/request`            |
 | `cancelDeliveryRequest(string $deliveryId)`             | `POST /api/request/:id/cancel` |
 | `listDeliveries(array $params = [])`                    | `GET /api/deliveries`          |
 | `getDelivery(string $deliveryId, ?string $currency)`    | `GET /api/deliveries/:id`      |
+
+To make a retry of a create safe, pass one `$idempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
 
 Pass query params to `listDeliveries` as keys: `status`, `search`, `page`, `limit`, `currency`.
 
