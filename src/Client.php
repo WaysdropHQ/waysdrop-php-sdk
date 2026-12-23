@@ -250,10 +250,10 @@ final class Client
      * The transport of `$client->storefront`: the query is a ready string (a repeated name
      * stays repeated) and the display currency is never added.
      *
-     * @param array<string, mixed> $body
+     * @param array<string, mixed>|\stdClass $body An empty array sends no body; an empty object sends `{}`
      * @param array<string, string> $headers
      */
-    private function storefrontSend(string $method, string $path, string $query, array $body, array $headers): mixed
+    private function storefrontSend(string $method, string $path, string $query, array|\stdClass $body, array $headers): mixed
     {
         return $this->request($method, $path, body: $body, query: $query, headers: $headers);
     }
@@ -271,11 +271,11 @@ final class Client
     }
 
     /**
-     * @param array<string, mixed> $body
+     * @param array<string, mixed>|\stdClass $body
      * @param array<string, mixed>|string $query A ready query string is sent as is
      * @param array<string, string> $headers Per-request headers; `api-key` and `Accept` are never overridden
      */
-    private function request(string $method, string $path, array $body = [], array|string $query = [], array $headers = []): mixed
+    private function request(string $method, string $path, array|\stdClass $body = [], array|string $query = [], array $headers = []): mixed
     {
         $options = [];
         foreach ($headers as $name => $value) {

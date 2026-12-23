@@ -215,6 +215,11 @@ try {
 | `orders->quote($storeId, array $body, ?string $shopperToken = null)`     | `POST .../quote`                        | `StorefrontBagQuote`            |
 | `orders->create($storeId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../orders`          | `StorefrontOrderPlaced`         |
 | `orders->get($storeId, $orderId, ?string $shopperToken = null)`          | `GET .../orders/{orderId}`              | `StorefrontOrder`               |
+| `priceOffers->bounds($storeId, array $item, string $shopperToken)`       | `GET .../price-offers/bounds`           | `StorefrontPriceOfferBounds`    |
+| `priceOffers->make($storeId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../price-offers` | `StorefrontPriceOffer` |
+| `priceOffers->list($storeId, string $shopperToken, array $page = [])`    | `GET .../price-offers`                  | page of `StorefrontPriceOffer`  |
+| `priceOffers->get($storeId, $offerId, string $shopperToken)`             | `GET .../price-offers/{offerId}`        | `StorefrontPriceOffer`          |
+| `priceOffers->accept` / `counter` / `decline` / `withdraw`               | `POST .../price-offers/{offerId}/...`   | `StorefrontPriceOffer`          |
 | `returns->get($storeId, $orderId, string $shopperToken)`                 | `GET .../orders/{orderId}/return`       | `StorefrontReturn`              |
 | `returns->quote($storeId, $orderId, array $body, string $shopperToken)`  | `POST .../orders/{orderId}/return/quote` | `StorefrontReturnQuote`        |
 | `returns->book($storeId, $orderId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../orders/{orderId}/return` | `StorefrontReturn` |
@@ -264,7 +269,7 @@ try {
 - **One thing per request shape** (PHPStan shapes in `Types\StorefrontTypes`; the SDK sends what you give it): a stock row names one of `sku`, `variantId` and `productId` (the server answers `ONE_IDENTIFIER` otherwise); a bag item is a `variantId` (with an optional `productId`) or a `productId` alone; a delivery is `DELIVERY` (no date or slot), `DELIVERY` with `speed: SCHEDULED` plus `date` and `slot`, or `PICKUP` (`branchId` and `notes` only); a sign-in contact is exactly one of `phone` and `email`. An empty map such as a variant's `options` encodes as `[]`: send `new \stdClass()` instead.
 - **Row results are not errors:** `stock->set()` and `catalogue->syncProducts()` answer 200 even when rows fail; read each row's `status` and `error`.
 - **Errors:** `ErrorCodes::STOREFRONT` maps each `details.code` to its HTTP status; `$e->retryAfterSeconds` is the `Retry-After` of a 429.
-- **Webhooks (v2):** `Webhooks::STOREFRONT_EVENT_TYPES` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`). After you verify the signature of the raw body, `Webhooks::isStorefrontWebhookEvent($event, 'inventory.updated')` checks the type of a decoded event (a type check only). An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `data.object.reload` again.
+- **Webhooks (v2):** `Webhooks::STOREFRONT_EVENT_TYPES` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`, `price_offer.updated`). After you verify the signature of the raw body, `Webhooks::isStorefrontWebhookEvent($event, 'inventory.updated')` checks the type of a decoded event (a type check only). An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `data.object.reload` again.
 
 ### Wallet & payments
 
