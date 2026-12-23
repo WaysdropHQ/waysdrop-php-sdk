@@ -22,8 +22,9 @@ final class Storefront
     public readonly Shoppers $shoppers;
     public readonly Orders $orders;
     public readonly Returns $returns;
+    public readonly PriceOffers $priceOffers;
 
-    /** @param Closure(string, string, string, array<string, mixed>, array<string, string>): mixed $send */
+    /** @param Closure(string, string, string, array<string, mixed>|\stdClass, array<string, string>): mixed $send */
     public function __construct(Closure $send)
     {
         $this->catalogue = new Catalogue($send);
@@ -31,5 +32,6 @@ final class Storefront
         $this->shoppers = new Shoppers($send);
         $this->orders = new Orders($send);
         $this->returns = new Returns($send);
+        $this->priceOffers = new PriceOffers($send);
     }
 }

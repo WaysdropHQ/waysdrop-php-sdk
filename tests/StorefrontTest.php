@@ -331,6 +331,56 @@ final class StorefrontTest extends TestCase
         }
     }
 
+    // Price offers: paths, headers and bodies; nothing is sent without a token or a key.
+    public function testPriceOffersPathsHeadersAndBodies(): void
+    {
+        $po = $this->client(200, [], displayCurrency: 'USD')->storefront->priceOffers;
+        $po->bounds(self::STORE, ['variantId' => 'v1', 'quantity' => 2], self::TOKEN);
+        $po->list(self::STORE, self::TOKEN, ['limit' => 5]);
+        $po->get(self::STORE, 'o1', self::TOKEN);
+        $offer = ['variantId' => 'v1', 'quantity' => 2, 'unitPriceMinor' => '900000'];
+        $po->make(self::STORE, $offer, self::TOKEN, 'offer-1');
+        $po->accept(self::STORE, 'o1', self::TOKEN, 'offer-1');
+        $po->counter(self::STORE, 'o1', '950000', self::TOKEN, 'offer-1');
+        $po->decline(self::STORE, 'o1', self::TOKEN, 'offer-1');
+        $po->withdraw(self::STORE, 'o1', self::TOKEN, 'offer-1');
+        $at = '/api/stores/' . self::STORE . '/price-offers';
+        $this->assertSame([
+            "GET $at/bounds?variantId=v1&quantity=2",
+            "GET $at?limit=5",
+            "GET $at/o1",
+            "POST $at",
+            "POST $at/o1/accept",
+            "POST $at/o1/counter",
+            "POST $at/o1/decline",
+            "POST $at/o1/withdraw",
+        ], $this->lines());
+        foreach ($this->history as $i => $h) {
+            $this->assertSame(self::TOKEN, $h['request']->getHeaderLine('X-Shopper-Token'));
+            $this->assertSame($i < 3 ? '' : 'offer-1', $h['request']->getHeaderLine('Idempotency-Key'));
+        }
+        $this->assertSame($offer, $this->body(3));
+        $this->assertSame(['unitPriceMinor' => '950000'], $this->body(5));
+        // The server refuses a decline without a JSON object, so an empty one is still sent as `{}`.
+        $this->assertSame('{}', (string) $this->request(6)->getBody());
+    }
+
+    public function testPriceOffersNeedATokenAndAKey(): void
+    {
+        $po = $this->client()->storefront->priceOffers;
+        foreach ([
+            static fn () => $po->get(self::STORE, 'o1', ''),
+            static fn () => $po->accept(self::STORE, 'o1', self::TOKEN, 'bad key'),
+        ] as $call) {
+            try {
+                $call();
+                $this->fail('expected InvalidArgumentException');
+            } catch (\InvalidArgumentException) {
+            }
+        }
+        $this->assertCount(0, $this->history);
+    }
+
     // 12. Errors: details.code, extras and Retry-After come through.
     public function testErrorsCarryTheCodeExtrasAndRetryAfter(): void
     {
@@ -362,7 +412,7 @@ final class StorefrontTest extends TestCase
     // 13. ErrorCodes::STOREFRONT agrees with MULTI_STOP_ERROR_STATUS on shared codes.
     public function testStorefrontErrorStatusAgreesWithMultiStop(): void
     {
-        $this->assertCount(39, ErrorCodes::STOREFRONT);
+        $this->assertCount(45, ErrorCodes::STOREFRONT);
         foreach (ErrorCodes::STOREFRONT as $code => $status) {
             $this->assertGreaterThanOrEqual(400, $status, $code);
             $this->assertLessThan(600, $status, $code);
@@ -383,12 +433,12 @@ final class StorefrontTest extends TestCase
         return array_combine(Webhooks::STOREFRONT_EVENT_TYPES, array_map(static fn (string $t): array => [$t], Webhooks::STOREFRONT_EVENT_TYPES));
     }
 
-    // 14. Webhooks: the five fixtures parse into the typed event; the type check accepts each and refuses the rest.
+    // 14. Webhooks: the six fixtures parse into the typed event; the type check accepts each and refuses the rest.
     #[DataProvider('eventTypes')]
     public function testWebhookFixturesAreStorefrontEvents(string $type): void
     {
         $this->assertSame(
-            ['product.updated', 'product.deleted', 'inventory.updated', 'offer.updated', 'store.updated'],
+            ['product.updated', 'product.deleted', 'inventory.updated', 'offer.updated', 'store.updated', 'price_offer.updated'],
             Webhooks::STOREFRONT_EVENT_TYPES,
         );
         /** @var array<string, mixed> $event */

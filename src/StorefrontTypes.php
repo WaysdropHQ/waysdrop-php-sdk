@@ -82,6 +82,7 @@ namespace Waysdrop\Types;
  *   options: list<StorefrontProductOption>,
  *   variants: list<StorefrontVariant>,
  *   needsChoices: bool,
+ *   takesPriceOffers: bool,
  *   weightGrams: int,
  *   updatedAt: string
  * }
@@ -182,12 +183,16 @@ namespace Waysdrop\Types;
  * }
  * @phpstan-type StorefrontBagItemOption array{optionId: string, itemIds: list<string>}
  * A `variantId` (with an optional `productId`), or a `productId` alone.
- * @phpstan-type StorefrontBagItem array{variantId: string, productId?: string, quantity: int, options?: list<StorefrontBagItemOption>}|array{productId: string, quantity: int, options?: list<StorefrontBagItemOption>}
+ * @phpstan-type StorefrontBagItem array{variantId: string, productId?: string, quantity: int, options?: list<StorefrontBagItemOption>, priceOfferId?: string}|array{productId: string, quantity: int, options?: list<StorefrontBagItemOption>, priceOfferId?: string}
  * @phpstan-type StorefrontSpeed 'PRIORITY'|'STANDARD'|'SCHEDULED'|string
  * `DELIVERY` without `SCHEDULED` takes no date or slot; with `SCHEDULED` it needs both; `PICKUP` takes only `branchId` and `notes`.
  * @phpstan-type StorefrontDelivery array{method: 'DELIVERY', address?: StorefrontAddressInput, speed?: 'PRIORITY'|'STANDARD', notes?: string}|array{method: 'DELIVERY', address?: StorefrontAddressInput, speed?: 'SCHEDULED', date: string, slot: string, notes?: string}|array{method: 'PICKUP', branchId?: string, notes?: string}
  * @phpstan-type StorefrontQuoteRequest array{items: list<StorefrontBagItem>, codes?: list<string>, delivery?: StorefrontDelivery}
- * @phpstan-type StorefrontLineIssueCode 'INSUFFICIENT_STOCK'|'PRODUCT_UNAVAILABLE'|'STORE_UNAVAILABLE'|'DELIVERY_BLOCKED'|'PICKUP_UNAVAILABLE'|'INVALID_OPTIONS'|string
+ * @phpstan-type StorefrontLineIssueCode 'INSUFFICIENT_STOCK'|'PRODUCT_UNAVAILABLE'|'STORE_UNAVAILABLE'|'DELIVERY_BLOCKED'|'PICKUP_UNAVAILABLE'|'INVALID_OPTIONS'|'PRICE_OFFER_UNAVAILABLE'|string
+ * The store's price, a promotion (deal, offer or gift), or an agreed price offer.
+ * @phpstan-type StorefrontPriceSource 'LIST'|'OFFER'|'PRICE_OFFER'|string
+ * Why a price offer cannot be used on a line.
+ * @phpstan-type StorefrontPriceOfferMissReason 'EXPIRED'|'QUANTITY_CHANGED'|'PRODUCT_CHANGED'|'CURRENCY'|'IN_USE'|string
  * @phpstan-type StorefrontBagLine array{
  *   item: int|null,
  *   productId: string,
@@ -198,6 +203,8 @@ namespace Waysdrop\Types;
  *   gross: MoneyWire,
  *   discount: MoneyWire,
  *   net: MoneyWire,
+ *   priceSource: StorefrontPriceSource,
+ *   priceOfferId: string|null,
  *   giftOfferId: string|null,
  *   issue: array{code: StorefrontLineIssueCode, message: string, available: int|null}|null
  * }
@@ -277,13 +284,49 @@ namespace Waysdrop\Types;
  * @phpstan-type StorefrontOrder StorefrontOrderSummary&array{
  *   preparation: 'PREPARING'|'READY_FOR_PICKUP'|string|null,
  *   deliveryStatus: DeliveryStatus|null,
- *   items: list<array{orderItemId: string, productId: string|null, variantId: string|null, name: string, quantity: int, gift: bool, total: MoneyWire|null}>,
+ *   items: list<array{orderItemId: string, productId: string|null, variantId: string|null, name: string, quantity: int, gift: bool, priceSource: StorefrontPriceSource, priceOfferId: string|null, total: MoneyWire|null}>,
  *   totals: array{total: MoneyWire, dueOnDelivery: MoneyWire},
  *   paymentUrl: string|null,
  *   payBefore: string|null,
  *   trackingUrl: string|null,
  *   proofOfDelivery: array{step: 'NOT_YET'|'CODE_NEEDED'|'DONE'|'NOT_NEEDED'|string, completedAt: string|null},
  *   pickup: array{location: StorefrontPickupPlace|null, readyAt: string|null, collectBy: string|null, expired: bool}|null
+ * }
+ *
+ * Price offers. Open: AWAITING_STORE, AWAITING_CUSTOMER, ACCEPTED. Treat an unknown status as ended.
+ * @phpstan-type StorefrontPriceOfferStatus 'AWAITING_STORE'|'AWAITING_CUSTOMER'|'ACCEPTED'|'USED'|'LAPSED'|'DECLINED'|'WITHDRAWN'|'EXPIRED'|'CANCELLED'|string
+ * @phpstan-type StorefrontPriceOfferWindows array{storeReplyHours: int, customerReplyHours: int, holdHours: int}
+ * @phpstan-type StorefrontPriceOfferItem array{variantId: string, productId?: string, quantity: int}|array{productId: string, quantity: int}
+ * `minUnitPrice` is Waysdrop's rule for every store, never the store's own lowest price.
+ * @phpstan-type StorefrontPriceOfferBounds array{productId: string, variantId: string|null, quantity: int, listUnitPrice: MoneyWire, minUnitPrice: MoneyWire, maxUnitPrice: MoneyWire, step: MoneyWire, triesLeft: array{left: int, max: int, from: string|null}, windows: StorefrontPriceOfferWindows}
+ * `unitPriceMinor` is the price for ONE, in minor units of the listed price's currency.
+ * @phpstan-type StorefrontMakePriceOfferRequest array{variantId: string, productId?: string, quantity: int, options?: list<StorefrontBagItemOption>, unitPriceMinor: string}|array{productId: string, quantity: int, options?: list<StorefrontBagItemOption>, unitPriceMinor: string}
+ * @phpstan-type StorefrontPriceOffer array{
+ *   id: string,
+ *   status: StorefrontPriceOfferStatus,
+ *   branchId: string,
+ *   productId: string,
+ *   variantId: string|null,
+ *   name: string,
+ *   image: string|null,
+ *   variantNames: list<string>,
+ *   options: list<StorefrontBagItemOption>,
+ *   quantity: int,
+ *   listUnitPrice: MoneyWire,
+ *   shopperLastPrice: MoneyWire|null,
+ *   storeLastPrice: MoneyWire|null,
+ *   agreedUnitPrice: MoneyWire|null,
+ *   replyBy: string|null,
+ *   holdUntil: string|null,
+ *   windows: StorefrontPriceOfferWindows,
+ *   declineReason: string|null,
+ *   counterRange: array{min: MoneyWire, max: MoneyWire}|null,
+ *   actions: list<'ACCEPT'|'COUNTER'|'DECLINE'|'WITHDRAW'|string>,
+ *   canOrder: bool,
+ *   orderId: string|null,
+ *   tryAgain: array{allowed: bool, from: string|null, reason: string|null, left: int}|null,
+ *   history: list<array{by: 'SHOPPER'|'STORE'|'SYSTEM'|string, action: string, unitPrice: MoneyWire|null, at: string}>,
+ *   createdAt: string
  * }
  *
  * Returns
@@ -317,16 +360,18 @@ namespace Waysdrop\Types;
  * @phpstan-type StorefrontReturnBookRequest array{quoteId: string, reason: StorefrontReturnReason}
  *
  * Webhooks (v2). Verify the signature of the raw body first (see Waysdrop\Webhooks).
- * @phpstan-type StorefrontWebhookEventType 'product.updated'|'product.deleted'|'inventory.updated'|'offer.updated'|'store.updated'
+ * @phpstan-type StorefrontWebhookEventType 'product.updated'|'product.deleted'|'inventory.updated'|'offer.updated'|'store.updated'|'price_offer.updated'
  * @phpstan-type StorefrontProductEventObject array{object: 'product', id: string, storeId: string, slug: string|null, sku: string|null, name: string|null, updatedAt: string, status: 'PUBLISHED'|'UNPUBLISHED'|'DELETED'}
  * `id` is `<branchId>:<item id>`: NOT a UUID, never parse it as one.
  * @phpstan-type StorefrontInventoryEventObject array{object: 'inventory', id: string, storeId: string, branchId: string, productId: string|null, variantId: string|null, sku: string|null, available: int|null, stockState: StorefrontStockState, updatedAt: string}
  * @phpstan-type StorefrontOfferEventObject array{object: 'offer', id: string, storeId: string, title: string|null, live: bool, endsAt: string|null, updatedAt: string}
  * @phpstan-type StorefrontReloadList 'products'|'inventory'|'offers'
  * @phpstan-type StorefrontStoreEventObject array{object: 'store', id: string, name: string|null, reload: list<StorefrontReloadList>, updatedAt: string}
+ * A price offer after one change; it never says who the shopper is. `turn` is who answers next.
+ * @phpstan-type StorefrontPriceOfferEventObject array{object: 'price_offer', id: string, storeId: string, productId: string, variantId: string|null, quantity: int, status: StorefrontPriceOfferStatus, turn: 'SHOPPER'|'STORE'|null, listUnitPrice: MoneyWire, lastUnitPrice: MoneyWire, agreedUnitPrice: MoneyWire|null, replyBy: string|null, holdUntil: string|null, updatedAt: string}
  * @phpstan-type StorefrontEventEnvelope array{id: string, apiVersion: string, createdAt: string, livemode: bool, account: array{id: string}, sequence: int}
  * The v2 envelope, keyed by `type`.
- * @phpstan-type StorefrontWebhookEvent (StorefrontEventEnvelope&array{type: 'product.updated', data: array{object: StorefrontProductEventObject&array{status: 'PUBLISHED'|'UNPUBLISHED'}}})|(StorefrontEventEnvelope&array{type: 'product.deleted', data: array{object: StorefrontProductEventObject&array{status: 'DELETED'}}})|(StorefrontEventEnvelope&array{type: 'inventory.updated', data: array{object: StorefrontInventoryEventObject}})|(StorefrontEventEnvelope&array{type: 'offer.updated', data: array{object: StorefrontOfferEventObject}})|(StorefrontEventEnvelope&array{type: 'store.updated', data: array{object: StorefrontStoreEventObject}})
+ * @phpstan-type StorefrontWebhookEvent (StorefrontEventEnvelope&array{type: 'product.updated', data: array{object: StorefrontProductEventObject&array{status: 'PUBLISHED'|'UNPUBLISHED'}}})|(StorefrontEventEnvelope&array{type: 'product.deleted', data: array{object: StorefrontProductEventObject&array{status: 'DELETED'}}})|(StorefrontEventEnvelope&array{type: 'inventory.updated', data: array{object: StorefrontInventoryEventObject}})|(StorefrontEventEnvelope&array{type: 'offer.updated', data: array{object: StorefrontOfferEventObject}})|(StorefrontEventEnvelope&array{type: 'store.updated', data: array{object: StorefrontStoreEventObject}})|(StorefrontEventEnvelope&array{type: 'price_offer.updated', data: array{object: StorefrontPriceOfferEventObject}})
  */
 final class StorefrontTypes
 {

@@ -16,6 +16,7 @@ final class Webhooks
         'inventory.updated',
         'offer.updated',
         'store.updated',
+        'price_offer.updated',
     ];
 
     /**
@@ -25,7 +26,7 @@ final class Webhooks
      * then `json_decode`. An `inventory.updated` object id is `<branchId>:<item id>`, not a UUID.
      *
      * @phpstan-assert-if-true array{type: string} $event
-     * @param 'product.updated'|'product.deleted'|'inventory.updated'|'offer.updated'|'store.updated'|null $type
+     * @param 'product.updated'|'product.deleted'|'inventory.updated'|'offer.updated'|'store.updated'|'price_offer.updated'|null $type
      */
     public static function isStorefrontWebhookEvent(mixed $event, ?string $type = null): bool
     {
