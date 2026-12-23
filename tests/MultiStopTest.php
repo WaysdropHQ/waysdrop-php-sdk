@@ -371,6 +371,37 @@ final class MultiStopTest extends TestCase
         }
     }
 
+    // ------------------------------------------------------------ POST /api/request
+
+    public function testCreateDeliveryRequestSendsItsOptionalKey(): void
+    {
+        $client = $this->client(201, self::ok(['id' => 'p2p-1', 'deliveryId' => 'd-1']));
+        $out = $client->createDeliveryRequest(['origin' => 'Ikeja, Lagos'], 'NGN', 'order-48291');
+        $this->assertSame(self::BASE . '/api/request?currency=NGN', (string) $this->request()->getUri());
+        $this->assertSame('order-48291', $this->request()->getHeaderLine('Idempotency-Key'));
+        $this->assertSame(['origin' => 'Ikeja, Lagos', 'currency' => 'NGN'], $this->sentBody());
+        $this->assertSame('d-1', $out['deliveryId']);
+    }
+
+    public function testCreateDeliveryRequestWithoutAKeySendsNone(): void
+    {
+        $client = $this->client(201, self::ok(['id' => 'p2p-1']));
+        $client->createDeliveryRequest(['origin' => 'Ikeja, Lagos']);
+        $this->assertFalse($this->request()->hasHeader('Idempotency-Key'));
+    }
+
+    #[DataProvider('badKeys')]
+    public function testCreateDeliveryRequestRefusesABadKeyBeforeAnyRequest(string $bad): void
+    {
+        $client = $this->client(201, self::ok([]));
+        try {
+            $client->createDeliveryRequest(['origin' => 'Ikeja, Lagos'], null, $bad);
+            $this->fail('expected InvalidArgumentException');
+        } catch (\InvalidArgumentException) {
+            $this->assertCount(0, $this->history);
+        }
+    }
+
     // ------------------------------------------------------------ errors
 
     public function testRecipientPhoneRequiredIsTypedAndNamesTheDropOff(): void
