@@ -456,12 +456,12 @@ namespace Waysdrop\Courier;
  * `TripPayReviewStatus`: Where the check of the trip pay is.
  *
  * - `UNDER_REVIEW`: staff are checking it; nothing is paid yet. Next: `APPROVED` or `REJECTED`. Do: nothing, wait for `job.changed`
- * - `APPROVED`: final. It was paid to your company
+ * - `APPROVED`: final. It is paid to your company: at once, or, for a drop-off approved while the job still runs, with the job's `pay`
  * - `REJECTED`: final. It is not paid. Contact support if you have a question
  *
  * @phpstan-type TripPayReviewStatus 'UNDER_REVIEW'|'APPROVED'|'REJECTED'
  *
- * `TripPayReview`: The check of the pay for a failed pickup.
+ * `TripPayReview`: The check of the pay for a failed pickup or drop-off.
  *
  * - `status`: Where the check is.
  * - `amount`: What your company gets if it is approved, after commission.
@@ -488,8 +488,8 @@ namespace Waysdrop\Courier;
  * - `arrivedAt`: When the rider arrived. Null until then.
  * - `completedAt`: When it was finished. Null until then.
  * - `failedReason`: Why it failed. Null unless it failed, or while `graceEndsAt` runs.
- * - `tripPay`: What the trip to this failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it.
- * - `tripPayReview`: Set when Waysdrop staff check that pay first. It stays here after the job is over. Null: no check.
+ * - `tripPay`: What the trip to this failed stop earns, after commission. For a drop-off it is the way there and the way back, and it is set only if staff checked it: else that pay is just part of the job's `pay`. Null when it earns nothing, while staff check it, and when they reject it.
+ * - `tripPayReview`: Set when Waysdrop staff check that pay first. It stays here after the job is over. Until they approve, the job's `pay` leaves it out. Null: no check.
  * - `graceEndsAt`: A failure was reported, and counts from this time. Until then the stop can still be completed. Null: none reported.
  *
  * @phpstan-type JobStop array{
@@ -814,8 +814,8 @@ namespace Waysdrop\Courier;
  * - `job`: The job as it is now. Go on with `nextStopId`.
  * - `returnStopIds`: Returns to the sender that a failed drop-off added. Else empty.
  * - `skippedStopIds`: Drop-offs a failed pickup made pointless. Else empty.
- * - `tripPay`: What the trip to a failed pickup earns, after commission. Null when it earns nothing, while staff check it, and when they reject it.
- * - `tripPayReview`: Set when Waysdrop staff check the trip pay of a failed pickup before paying it. Null: no check.
+ * - `tripPay`: What the trip to a failed stop earns, after commission. For a drop-off, set only if staff checked it. Null when it earns nothing, while staff check it, and when they reject it.
+ * - `tripPayReview`: Set when Waysdrop staff check the trip pay of a failed pickup or drop-off before paying it. A drop-off is checked when only your server said the rider was there. Null: no check.
  *
  * @phpstan-type StopActionResult array{
  *   stopId: string,
@@ -1305,7 +1305,7 @@ namespace Waysdrop\Courier;
  * - `id`: The job. Read it with GET /api/courier/jobs/{id}.
  * - `status`: Where the job is now. ASSIGNING: still a request. A final state comes here only with TRIP_PAY_REVIEW.
  * - `riderId`: The rider who has the job. Null for a request, or while the job rests at a sorting centre, between two riders.
- * - `changes`: What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. A collection sends separate STOPS and STATUS events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over.
+ * - `changes`: What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. A collection sends separate STOPS and STATUS events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup or drop-off; read the job. This one can come after the job is over.
  * - `expiresAt`: Answer the request before this. Null for a job.
  * - `stops`: Every stop, in visiting order.
  * - `stops[].id`: The stop.
@@ -1332,7 +1332,7 @@ namespace Waysdrop\Courier;
  *
  * `JobChangedEvent`: `job.changed`: The state, stops or pay of your job changed, or a request got more time or opened again.
  *
- * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). A collection sends several events, first with STOPS and then with STATUS: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now; job.request_closed follows when the request ends.
+ * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup or drop-off. Not for a change that has its own event (assigned, cancelled, completed). A collection sends several events, first with STOPS and then with STATUS: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now; job.request_closed follows when the request ends.
  *
  * @phpstan-type JobChangedEvent array{
  *   id: string,
