@@ -37,13 +37,13 @@ use Waysdrop\Client;
 $client = new Client(
     apiKey: getenv('WAYSDROP_API_KEY'),
     displayCurrency: 'NGN',
-    correlationId: 'req-123',
+    correlationId: 'req-7f3a9c21', // optional: 8 to 64 letters, digits, _ or -
 );
 
 $account = $client->getAccount();
 ```
 
-Failures throw `Waysdrop\WaysdropException` (`statusCode`, `details`, `quota`, `path`, `retryAfterSeconds`, `apiCode()`, `field()`, `reason()`). A 422 `RECIPIENT_PHONE_REQUIRED` throws the subclass `Waysdrop\RecipientPhoneRequiredException`.
+Failures throw `Waysdrop\WaysdropException` (`statusCode`, `details`, `quota`, `path`, `retryAfterSeconds`, `errors`, `nextStep`, `correlationId`, `apiCode()`, `field()`, `reason()`). A 422 `RECIPIENT_PHONE_REQUIRED` throws the subclass `Waysdrop\RecipientPhoneRequiredException`.
 
 ```php
 use Waysdrop\RecipientPhoneRequiredException;
@@ -59,12 +59,31 @@ try {
     } elseif (WaysdropException::isCode($e, 'IDEMPOTENCY_REQUEST_IN_PROGRESS')) {
         // Retry the same call, with the same key, after $e->retryAfterSeconds.
     } else {
-        error_log("{$e->statusCode} {$e->apiCode()} {$e->field()} {$e->reason()} {$e->getMessage()}");
+        foreach ($e->errors as ['field' => $field, 'message' => $message]) {
+            error_log("{$field}: {$message}");
+        }
+        error_log("{$e->statusCode} {$e->apiCode()} {$e->getMessage()} {$e->nextStep} {$e->correlationId}");
     }
 }
 ```
 
 `apiCode()` is `details.code` (`WaysdropException::MULTI_STOP_ERROR_STATUS` lists the multi-stop codes with their status), `field()` and `reason()` are `details.field` and `details.reason`, and `retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `statusCode`.
+
+`ErrorCodes::COMMON` has the codes any `/api/*` call can return, and `ErrorCodes::STOREFRONT` those of the Storefront API. `PRICING_UNAVAILABLE` is 422 on a delivery or a return quote (sending it again does not help) and 503 on the rest of the Storefront (try again in a moment).
+
+| Status | `apiCode()` | What to do |
+| ------ | ----------- | ---------- |
+| 400 | `VALIDATION_FAILED` | Fix the fields in `$e->errors` (`field`, `message`). It is empty when no single field is wrong, such as a body that is not JSON: read `$e->getMessage()`. |
+| 401, 403 | `API_KEY_...`, `SECRET_KEY_IN_BROWSER` | The key is missing, wrong, expired, switched off or not allowed here. `$e->nextStep` says what to do. |
+| 402 | `API_BILLING_UNPAID` | Top up your merchant wallet. |
+| 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | Change the request. Sending it again does not help. |
+| 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED`, and the Storefront's limits | Wait `$e->retryAfterSeconds`. Only a `PRICE_OFFER_LIMIT` with `$e->details['limit']` `TOO_MANY_LIVE` has none: an open offer must be answered or withdrawn first. |
+| 503 | `MAINTENANCE` | Nothing was done. Send it again after `$e->retryAfterSeconds`, with the same idempotency key. |
+| 503 | `SERVICE_BUSY` | The problem is on our side. Keep the key and the shopper token, and try again after `$e->retryAfterSeconds`, with the same idempotency key. |
+
+`$e->nextStep` is always there on a refused key, `MAINTENANCE`, `SERVICE_BUSY` and the 429s above. It is for you and your team: don't show it to shoppers. Log `$e->correlationId`, and send it to Waysdrop support when you need help.
+
+An answer that is not JSON (a proxy's error page) or a redirect is a `WaysdropException` too, with its `statusCode` and no `apiCode()`.
 
 ---
 
@@ -115,10 +134,15 @@ $pricing = $client->getPricing([
 | ------------------------------------------------------- | ------------------------------ |
 | `createDeliveryRequest(array $body, ?string $currency, ?string $idempotencyKey)` | `POST /api/request`            |
 | `cancelDeliveryRequest(string $deliveryId)`             | `POST /api/request/:id/cancel` |
+| `resendCollectionLink(string $deliveryId)`              | `POST /api/deliveries/:id/collection-link` |
 | `listDeliveries(array $params = [])`                    | `GET /api/deliveries`          |
 | `getDelivery(string $deliveryId, ?string $currency)`    | `GET /api/deliveries/:id`      |
 
 To make a retry of a create safe, pass one `$idempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
+
+A new delivery's answer has `engine`, `payment` (what you paid, or still have to) and `quote['total']` (the whole fee). They are absent when `externalReference` matched an older delivery.
+
+`resendCollectionLink` sends the pickup contact a new link to confirm the courier's code, when they lost it (1 a minute and 5 a day per pickup). It answers `sentTo` and `expiresAt`. Its codes are in `ErrorCodes::COLLECTION_LINK`; on `COLLECTION_LINK_LIMIT`, wait `$e->retryAfterSeconds`.
 
 Pass query params to `listDeliveries` as keys: `status`, `search`, `page`, `limit`, `currency`.
 
@@ -212,9 +236,11 @@ try {
 | `shoppers->sendCode($storeId, array $body)`                              | `POST .../shoppers/login-code`          | `StorefrontLoginCodeSent`       |
 | `shoppers->verify($storeId, array $body)`                                | `POST .../shoppers/verify`              | `StorefrontShopperSession`      |
 | `shoppers->me($storeId, string $shopperToken, array $page = [])`         | `GET .../shoppers/me`                   | `StorefrontShopper`             |
+| `shoppers->signOut($storeId, string $shopperToken)`                      | `POST .../shoppers/sign-out`            | `['signedOut' => true]`         |
 | `orders->quote($storeId, array $body, ?string $shopperToken = null)`     | `POST .../quote`                        | `StorefrontBagQuote`            |
 | `orders->create($storeId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../orders`          | `StorefrontOrderPlaced`         |
 | `orders->get($storeId, $orderId, ?string $shopperToken = null)`          | `GET .../orders/{orderId}`              | `StorefrontOrder`               |
+| `orders->list($storeId, array $params = [])`                             | `GET .../orders`                        | page of `StorefrontOrderListItem` |
 | `priceOffers->bounds($storeId, array $item, string $shopperToken)`       | `GET .../price-offers/bounds`           | `StorefrontPriceOfferBounds`    |
 | `priceOffers->make($storeId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../price-offers` | `StorefrontPriceOffer` |
 | `priceOffers->list($storeId, string $shopperToken, array $page = [])`    | `GET .../price-offers`                  | page of `StorefrontPriceOffer`  |
@@ -224,7 +250,7 @@ try {
 | `returns->quote($storeId, $orderId, array $body, string $shopperToken)`  | `POST .../orders/{orderId}/return/quote` | `StorefrontReturnQuote`        |
 | `returns->book($storeId, $orderId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../orders/{orderId}/return` | `StorefrontReturn` |
 
-A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` on every call except `catalogue->listStores()` (`WaysdropException::isCode($e, 'STORE_NOT_TRADING')`).
+A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` (`WaysdropException::isCode($e, 'STORE_NOT_TRADING')`). These calls still work: `catalogue->listStores`, `shoppers->me`, `shoppers->signOut`, `orders->get`, `orders->list`, `returns`, and reading price offers.
 
 ```php
 use Waysdrop\WaysdropException;
@@ -266,10 +292,58 @@ try {
 }
 ```
 
+**Sign-in.** A shopper token ends 30 minutes after its last use (`expiresAt`), and at the latest 2 hours after sign-in (`sessionEndsAt`). It never changes. Staging sends no code: it is always `000000`. When the shopper signs out of your site, end the token:
+
+```php
+try {
+    $sf->shoppers->signOut($storeId, $token);
+} catch (WaysdropException $e) {
+    // SHOPPER_TOKEN_INVALID: it had ended already. Anything else: it may still work, so send it again.
+    if (!WaysdropException::isCode($e, 'SHOPPER_TOKEN_INVALID')) {
+        throw $e;
+    }
+}
+```
+
+**Orders you missed.** Webhooks tell you when an order changes. If your server was down, ask for what changed since your last good read:
+
+```php
+$updatedSince = $lastReadAt->modify('-1 minute'); // $lastReadAt is a DateTimeImmutable; a minute back, so nothing is missed
+$cursor = null;
+do {
+    // The same `updatedSince` on every page.
+    $params = ['updatedSince' => $updatedSince, 'limit' => 50] + ($cursor === null ? [] : ['cursor' => $cursor]);
+    ['items' => $orders, 'page' => $page] = $sf->orders->list($storeId, $params);
+    foreach ($orders as $order) {
+        saveOrder($order); // yours: an order can come twice, so save by $order['orderId']
+    }
+    $cursor = $page['nextCursor'];
+} while ($cursor !== null);
+```
+
+It lists the orders of the store and its branches placed with any of your account's API keys, newest first, without anything about the shopper.
+
+**Match the payment.** `orders->create` gives a `checkoutId` and a `paymentReference`. Save them: the shopper comes back to your `returnUrl` with `?ref=<paymentReference>`, and orders carry both. Coming back is not proof of payment.
+
+**Sell from a branch.** A product's own ids sell from the main store. To sell from a branch, quote and order with the ids of its stock row:
+
+```php
+foreach ($sf->stock->list($storeId, $branchId)['items'] as $row) {
+    if ($row['sku'] === 'BX-M-BLK' && $row['stockState'] !== 'SOLD_OUT') {
+        $item = $row['branchVariantId'] !== null
+            ? ['variantId' => $row['branchVariantId'], 'quantity' => 1]
+            : ['productId' => $row['branchProductId'], 'quantity' => 1];
+        $fromBranch = $sf->orders->quote($storeId, ['items' => [$item]]);
+        break;
+    }
+}
+```
+
 - **One thing per request shape** (PHPStan shapes in `Types\StorefrontTypes`; the SDK sends what you give it): a stock row names one of `sku`, `variantId` and `productId` (the server answers `ONE_IDENTIFIER` otherwise); a bag item is a `variantId` (with an optional `productId`) or a `productId` alone; a delivery is `DELIVERY` (no date or slot), `DELIVERY` with `speed: SCHEDULED` plus `date` and `slot`, or `PICKUP` (`branchId` and `notes` only); a sign-in contact is exactly one of `phone` and `email`. An empty map such as a variant's `options` encodes as `[]`: send `new \stdClass()` instead.
 - **Row results are not errors:** `stock->set()` and `catalogue->syncProducts()` answer 200 even when rows fail; read each row's `status` and `error`.
-- **Errors:** `ErrorCodes::STOREFRONT` maps each `details.code` to its HTTP status; `$e->retryAfterSeconds` is the `Retry-After` of a 429.
+- **Errors:** `ErrorCodes::STOREFRONT` maps each `details.code` to its HTTP status, with what to do about the less obvious ones; see also the [error table](#client) above.
 - **Webhooks (v2):** `Webhooks::STOREFRONT_EVENT_TYPES` (`product.updated`, `product.deleted`, `inventory.updated`, `offer.updated`, `store.updated`, `price_offer.updated`). After you verify the signature of the raw body, `Webhooks::isStorefrontWebhookEvent($event, 'inventory.updated')` checks the type of a decoded event (a type check only). An `inventory.updated` id is `<branchId>:<item id>`, not a UUID. On `store.updated`, read every list in `data.object.reload` again.
+- **Money in webhooks:** on `order.*` and `payment.*`, `total` and the other amounts are in US dollars. What the shopper pays is in `charge`, in their currency (null on an old order). `orders->get` gives you the whole order in that currency.
 
 ### Wallet & payments
 

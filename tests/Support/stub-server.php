@@ -53,7 +53,7 @@ for ($index = 0; $connection = stream_socket_accept($server, 60);) {
         [$name, $value] = explode('=', $pair, 2) + [1 => ''];
         $query[] = [rawurldecode($name), rawurldecode($value)];
     }
-    $request = ['method' => $method, 'path' => $url['path'] ?? '/', 'query' => $query, 'headers' => $headers, 'body' => base64_encode($body)];
+    $request = ['method' => $method, 'path' => $url['path'] ?? '/', 'query' => $query, 'rawQuery' => $url['query'] ?? '', 'headers' => $headers, 'body' => base64_encode($body)];
     file_put_contents("{$folder}/requests.jsonl", json_encode($request, JSON_THROW_ON_ERROR) . "\n", FILE_APPEND);
 
     $reply = $handler(['body' => $body] + $request, $index++, $config);

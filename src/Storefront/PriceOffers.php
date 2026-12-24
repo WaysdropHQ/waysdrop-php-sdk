@@ -10,7 +10,8 @@ use Closure;
  * Prices a shopper offers your store ("offers" elsewhere are promotions). Your store answers in
  * Waysdrop, not here. Every call needs a shopper token; those that change something also need an
  * idempotency key and a phone sign-in. An empty token or a malformed key throws
- * `\InvalidArgumentException` and nothing is sent.
+ * `\InvalidArgumentException` and nothing is sent. Reading offers works while the store cannot
+ * trade.
  *
  * @phpstan-import-type StorefrontPriceOffer from \Waysdrop\Types\StorefrontTypes
  * @phpstan-import-type StorefrontPriceOfferBounds from \Waysdrop\Types\StorefrontTypes

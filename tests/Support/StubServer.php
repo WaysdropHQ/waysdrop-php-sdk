@@ -71,7 +71,7 @@ final class StubServer
     }
 
     /**
-     * @return list<array{method: string, path: string, query: list<array{0: string, 1: string}>, headers: array<string, string>, body: string}>
+     * @return list<array{method: string, path: string, query: list<array{0: string, 1: string}>, rawQuery: string, headers: array<string, string>, body: string}>
      */
     public function requests(): array
     {

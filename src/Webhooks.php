@@ -133,6 +133,9 @@ final class Webhooks
      * The event's `type` is not checked against a list: Waysdrop adds types over time, so
      * keep a default branch when you switch on it.
      *
+     * On `order.*` and `payment.*` events, `total` and the other amounts are in US dollars; what the
+     * shopper pays is in `charge`, in their currency (null on an old order).
+     *
      * @param string|array<array-key, string|null>|null $secrets
      * @param (callable(): (int|float))|null $now
      * @return array<string, mixed>

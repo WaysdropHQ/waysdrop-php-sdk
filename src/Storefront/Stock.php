@@ -24,6 +24,8 @@ final class Stock
 
     /**
      * `GET .../branches/{branchId}/stock`. Pass the store's own id as `$branchId` for the main store.
+     * To sell from a branch, quote and order with a row's `branchVariantId`, or its
+     * `branchProductId` when that is null. The store's own ids sell from the main store.
      *
      * @param StorefrontPageParams $page
      * @return array{items: list<StorefrontBranchStock>, page: StorefrontPageInfo}

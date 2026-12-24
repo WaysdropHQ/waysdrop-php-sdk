@@ -32,8 +32,10 @@ namespace Waysdrop\Types;
  * @phpstan-type StorefrontImage array{url: string, width: int|null, height: int|null, sizes: list<StorefrontImageSize>}
  * @phpstan-type StorefrontWeekday 'SUNDAY'|'MONDAY'|'TUESDAY'|'WEDNESDAY'|'THURSDAY'|'FRIDAY'|'SATURDAY'|string
  * @phpstan-type StorefrontOpeningDay array{day: StorefrontWeekday, opens: string, closes: string}
- * @phpstan-type StorefrontHours array{openNow: bool|null, takingOrders: bool, opensAt: string|null, timezone: string, openingHours: list<StorefrontOpeningDay>}
+ * @phpstan-type StorefrontHours array{openNow: bool|null, takingOrders: bool, opensAt: string|null, closedUntil: string|null, timezone: string, openingHours: list<StorefrontOpeningDay>}
  * @phpstan-type StorefrontReturnPayer 'STORE'|'CUSTOMER'|'SPLIT'|string
+ * `takingOrders` is false while suspended, switched off or "Unavailable", and during a planned
+ * holiday; `closedUntil` is then when it opens again, else null.
  * @phpstan-type StorefrontStore StorefrontHours&array{
  *   id: string,
  *   name: string|null,
@@ -51,7 +53,7 @@ namespace Waysdrop\Types;
  *   name: string|null,
  *   main: bool,
  *   address: array{line1: string, line2: string|null, city: string|null, state: string|null, postalCode: string|null, country: string, countryCode: string|null}|null,
- *   location: array{lat: float, lng: float}|null,
+ *   location: array{lat: float, lon: float, lng: float}|null,
  *   pickup: bool,
  *   updatedAt: string
  * }
@@ -123,7 +125,10 @@ namespace Waysdrop\Types;
  * @phpstan-type ListStorefrontOffersParams array{limit?: int, cursor?: string, currency?: string}
  *
  * Stock
- * @phpstan-type StorefrontBranchStock array{productId: string|null, variantId: string|null, sku: string|null, available: int|null, stockState: StorefrontStockState}
+ * `branchProductId` and `branchVariantId` are this branch's own ids: to sell from the branch, quote
+ * and order with `branchVariantId`, or `branchProductId` when that is null (no variants). `productId`
+ * and `variantId` are the store's own, which sell from the main store.
+ * @phpstan-type StorefrontBranchStock array{productId: string|null, variantId: string|null, branchProductId: string, branchVariantId: string|null, sku: string|null, available: int|null, stockState: StorefrontStockState}
  * Exactly one identifier per row. `expected` is the `available` you last read, as listed (min(product, variant)
  * for a variant capped by its product): the row is set only if the listed figure is still that, read under the
  * lock. A CONFLICT row's `available` is the current listed figure.
@@ -206,10 +211,12 @@ namespace Waysdrop\Types;
  *   priceSource: StorefrontPriceSource,
  *   priceOfferId: string|null,
  *   giftOfferId: string|null,
- *   issue: array{code: StorefrontLineIssueCode, message: string, available: int|null}|null
+ *   issue: array{code: StorefrontLineIssueCode, message: string, available: int|null, reason: StorefrontPriceOfferMissReason|null}|null
  * }
  * @phpstan-type StorefrontPickupPlace array{addressLine1: string, area: string|null, landmark: string|null, countryCode: string|null, lat: float|null, lon: float|null}
  * @phpstan-type StorefrontPodBlock 'STORE_OFF'|'PICKUP'|'OVER_LIMIT'|'UNDER_MINIMUM'|'BUYER_BLOCKED'|'NOTHING_TO_COLLECT'|'PHONE_REQUIRED'|'UNAVAILABLE'|string
+ * `opening.closedUntil` is set during the seller's planned holiday, and `closedUntilLabel` is the
+ * same in the seller's time, ready to show.
  * @phpstan-type StorefrontShipment array{
  *   branchId: string,
  *   name: string,
@@ -221,20 +228,21 @@ namespace Waysdrop\Types;
  *   total: MoneyWire,
  *   distanceKm: float|null,
  *   etaSeconds: int|null,
- *   opening: array{isOpenNow: bool|null, opensAt: string|null, opensLabel: string|null},
+ *   opening: array{isOpenNow: bool|null, opensAt: string|null, opensLabel: string|null, closedUntil: string|null, closedUntilLabel: string|null},
  *   pickup: array{available: bool, location: StorefrontPickupPlace|null},
  *   payOnDelivery: array{available: bool, reason: StorefrontPodBlock|null, collect: MoneyWire|null},
  *   issues: list<array{code: StorefrontLineIssueCode, message: string}>,
  *   lines: list<StorefrontBagLine>
  * }
  * @phpstan-type StorefrontCodeRefusal 'UNKNOWN_CODE'|'NOT_FOR_THESE_STORES'|'NOT_FOR_THESE_ITEMS'|'NOT_ELIGIBLE'|'MISCONFIGURED'|'ONE_PLATFORM_CODE'|'ONE_STORE_CODE_PER_STORE'|'USED_UP'|'OWN_STORE'|'STORE_FUNDED_ONLY'|'NOT_APPLIED'|string
+ * On offers and progress, `kind` and `mechanic` hold the same value.
  * @phpstan-type StorefrontBagQuote array{
  *   currency: string,
  *   orderable: bool,
  *   shipments: list<StorefrontShipment>,
- *   offers: list<array{id: string|null, name: string|null, code: string|null, mechanic: StorefrontOfferKind, saving: MoneyWire}>,
+ *   offers: list<array{id: string|null, name: string|null, code: string|null, kind: StorefrontOfferKind, mechanic: StorefrontOfferKind, saving: MoneyWire}>,
  *   refusedCodes: list<array{code: string, reasonCode: StorefrontCodeRefusal, reason: string}>,
- *   progress: list<array{offerId: string, mechanic: StorefrontOfferKind, text: string, moreUnits: int|null, moreAmount: MoneyWire|null, progressBps: int}>,
+ *   progress: list<array{offerId: string, kind: StorefrontOfferKind, mechanic: StorefrontOfferKind, text: string, moreUnits: int|null, moreAmount: MoneyWire|null, progressBps: int}>,
  *   deliveryChoices: list<array{speed: StorefrontSpeed, available: bool, needs: list<'date'|'slot'|string>, fee: MoneyWire|null, total: MoneyWire|null}>,
  *   totals: array{items: MoneyWire, discount: MoneyWire, delivery: MoneyWire, serviceFee: MoneyWire, total: MoneyWire, dueNow: MoneyWire, dueOnDelivery: MoneyWire},
  *   expectedTotalMinor: string
@@ -245,7 +253,9 @@ namespace Waysdrop\Types;
  * @phpstan-type StorefrontLoginCodeRequest array{phone: string, shopperIp?: string}|array{email: string, shopperIp?: string}
  * @phpstan-type StorefrontLoginCodeSent array{loginId: string, channel: 'sms'|'email'|string, expiresInSeconds: int}
  * @phpstan-type StorefrontVerifyRequest array{phone: string, loginId: string, code: string}|array{email: string, loginId: string, code: string}
- * @phpstan-type StorefrontShopperSession array{shopperToken: string, expiresAt: string, canOrder: bool}
+ * The token ends at `expiresAt` if unused (30 minutes after its last use; every call with it moves
+ * that) and at `sessionEndsAt` however much it is used (2 hours after sign-in). It never changes.
+ * @phpstan-type StorefrontShopperSession array{shopperToken: string, expiresAt: string, sessionEndsAt: string, canOrder: bool}
  * @phpstan-type StorefrontOrderStatus 'PENDING_PAYMENT'|'PENDING'|'CONFIRMED'|'PROCESSING'|'COMPLETED'|'DECLINED'|'CANCELLED'|string
  * @phpstan-type StorefrontPaymentState 'PENDING'|'PAID'|'PAY_ON_DELIVERY'|'NOT_PAID'|'REFUNDING'|'REFUNDED'|string
  * @phpstan-type StorefrontOrderSummary array{
@@ -257,9 +267,16 @@ namespace Waysdrop\Types;
  *   method: 'DELIVERY'|'PICKUP'|string,
  *   placedAt: string,
  *   total: MoneyWire,
- *   payment: StorefrontPaymentState
+ *   payment: StorefrontPaymentState,
+ *   checkoutId: string|null,
+ *   paymentReference: string|null
  * }
- * @phpstan-type StorefrontShopper array{name: string|null, phone: string|null, email: string|null, canOrder: bool, orders: array{items: list<StorefrontOrderSummary>, page: StorefrontPageInfo}}
+ * Orders paid together share `checkoutId` (the webhooks carry it too) and `paymentReference` (the
+ * `ref` your return page gets). Both are null on an old order. `updatedAt` is the last change to the
+ * order, its delivery or its refund.
+ * @phpstan-type StorefrontOrderListItem StorefrontOrderSummary&array{updatedAt: string}
+ * @phpstan-type ListStorefrontOrdersParams array{updatedSince?: \DateTimeInterface|string, limit?: int, cursor?: string}
+ * @phpstan-type StorefrontShopper array{name: string|null, phone: string|null, email: string|null, canOrder: bool, expiresAt: string, sessionEndsAt: string, orders: array{items: list<StorefrontOrderSummary>, page: StorefrontPageInfo}}
  *
  * Orders
  * @phpstan-type StorefrontCreateOrderRequest array{
@@ -274,6 +291,8 @@ namespace Waysdrop\Types;
  * }
  * @phpstan-type StorefrontOrderPlaced array{
  *   orders: list<array{orderId: string, orderNumber: string, branchId: string, status: StorefrontOrderStatus, total: MoneyWire}>,
+ *   checkoutId: string,
+ *   paymentReference: string|null,
  *   total: MoneyWire,
  *   dueNow: MoneyWire,
  *   dueOnDelivery: MoneyWire,
@@ -333,7 +352,9 @@ namespace Waysdrop\Types;
  * @phpstan-type StorefrontReturnReason 'WRONG_ITEM'|'DAMAGED'|'NOT_AS_DESCRIBED'|'CHANGED_MIND'|'OTHER'
  * @phpstan-type StorefrontReturnIneligibleReason 'NO_RETURN_POLICY'|'RETURNS_NOT_ACCEPTED'|'NOT_DELIVERED'|'WINDOW_CLOSED'|'RETURN_EXISTS'|'NOT_SUPPORTED'|'NEEDS_SUPPORT'|string
  * @phpstan-type StorefrontReturnFee array{total: MoneyWire, storePays: MoneyWire, shopperPays: MoneyWire}
- * @phpstan-type StorefrontRefundStatus 'AWAITING_STORE'|'DISPUTED'|'DUE'|'REFUNDED'|string
+ * `DUE`: on its way. `DECLINED`: no refund. `NEEDS_SUPPORT`: Waysdrop support is finishing it by
+ * hand, so it is not a "no".
+ * @phpstan-type StorefrontRefundStatus 'AWAITING_STORE'|'DISPUTED'|'DUE'|'REFUNDED'|'DECLINED'|'NEEDS_SUPPORT'|string
  * @phpstan-type StorefrontReturn array{
  *   orderId: string,
  *   eligible: bool,
