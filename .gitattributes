@@ -1,1 +1,5 @@
+/.gitattributes export-ignore
+/composer.phar export-ignore
 /contract export-ignore
+/phpunit.xml export-ignore
+/tests export-ignore

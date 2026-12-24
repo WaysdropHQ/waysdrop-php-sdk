@@ -22,9 +22,15 @@ final class Request
     {
     }
 
-    /** A path segment, escaped. */
+    /**
+     * A path segment, escaped. An empty one would reach another route (`.../deliveries/` is
+     * the list), and `.` and `..` are resolved away from the address, so all three are refused.
+     */
     public static function seg(string $value): string
     {
+        if ($value === '' || $value === '.' || $value === '..') {
+            throw new \InvalidArgumentException('An id or reference for the address is empty, "." or "..": it would reach another route, so nothing was sent.');
+        }
         return rawurlencode($value);
     }
 

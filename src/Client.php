@@ -6,8 +6,11 @@ namespace Waysdrop;
 
 use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\Exception\ClientException;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Exception\ServerException;
 use Waysdrop\Internal\Hidden;
+use Waysdrop\Internal\HttpSafety;
 
 /**
  * @phpstan-import-type AccountSummary from Types\ResponseTypes
@@ -62,7 +65,7 @@ final class Client
         $this->displayCurrency = $displayCurrency;
         $this->key = $http === null ? $key : null;
         $this->http = new Hidden($http ?? new HttpClient([
-            'base_uri' => rtrim($baseUrl ?? Util::inferBaseUrl($key->value()), '/') . '/',
+            'base_uri' => HttpSafety::baseUrl($baseUrl ?? Util::inferBaseUrl($key->value()), 'baseUrl') . '/',
             'timeout' => self::TIMEOUT_SECONDS,
             'headers' => array_filter([
                 'Accept' => 'application/json',
@@ -152,7 +155,7 @@ final class Client
     /** @return CancelDeliveryResponse */
     public function cancelDeliveryRequest(string $deliveryId): mixed
     {
-        return $this->post("api/request/{$deliveryId}/cancel", []);
+        return $this->post('api/request/' . Storefront\Request::seg($deliveryId) . '/cancel', []);
     }
 
     /**
@@ -168,7 +171,7 @@ final class Client
 
     public function deletePackage(string $packageId): void
     {
-        $this->request('DELETE', "api/package/{$packageId}");
+        $this->request('DELETE', 'api/package/' . Storefront\Request::seg($packageId));
     }
 
     /** @return list<DeliveryPackage> */
@@ -210,7 +213,7 @@ final class Client
     /** @return DeliveryDetail */
     public function getDelivery(string $deliveryId, ?string $currency = null): mixed
     {
-        return $this->get('api/deliveries/' . rawurlencode($deliveryId), $this->currencyQuery($currency));
+        return $this->get('api/deliveries/' . Storefront\Request::seg($deliveryId), $this->currencyQuery($currency));
     }
 
     /**
@@ -266,7 +269,7 @@ final class Client
     /** @return array<string, mixed> */
     public function getPaymentByExternalReference(string $externalReference): mixed
     {
-        $encoded = rawurlencode($externalReference);
+        $encoded = Storefront\Request::seg($externalReference);
         return $this->get("api/payments/by-external-reference/{$encoded}");
     }
 
@@ -277,7 +280,7 @@ final class Client
      * @param array<string, mixed>|\stdClass $body An empty array sends no body; an empty object sends `{}`
      * @param array<string, string> $headers
      */
-    private function storefrontSend(string $method, string $path, string $query, array|\stdClass $body, #[\SensitiveParameter] array $headers): mixed
+    private function storefrontSend(string $method, string $path, string $query, #[\SensitiveParameter] array|\stdClass $body, #[\SensitiveParameter] array $headers): mixed
     {
         return $this->request($method, $path, body: $body, query: $query, headers: $headers);
     }
@@ -299,7 +302,7 @@ final class Client
      * @param array<string, mixed>|string $query A ready query string is sent as is
      * @param array<string, string> $headers Per-request headers; `api-key` and `Accept` are never overridden
      */
-    private function request(string $method, string $path, array|\stdClass $body = [], array|string $query = [], #[\SensitiveParameter] array $headers = []): mixed
+    private function request(string $method, string $path, #[\SensitiveParameter] array|\stdClass $body = [], array|string $query = [], #[\SensitiveParameter] array $headers = []): mixed
     {
         // Followed, a redirect would carry the key to another address.
         $options = ['allow_redirects' => false];
@@ -312,10 +315,8 @@ final class Client
             $options['headers']['api-key'] = $this->key->value();
         }
         $http = $this->http->value();
-        if (!$http->getConfig('timeout')) {
-            // A client of your own with no time limit: no call may wait for ever.
-            $options['timeout'] = self::TIMEOUT_SECONDS;
-        }
+        // A client of your own with no time limit: no call may wait for ever.
+        $options += HttpSafety::timeLimit($http, self::TIMEOUT_SECONDS);
         if ($body !== []) {
             $options['json'] = $body;
         }
@@ -327,13 +328,20 @@ final class Client
             $response = $http->request($method, $path, $options);
         } catch (ClientException|ServerException $e) {
             $this->throwFromResponse($e->getResponse());
+        } catch (ConnectException|RequestException $e) {
+            // The same class as before, but its request no longer holds the key.
+            throw HttpSafety::rebuild(...HttpSafety::parts($e));
         }
 
         $status = $response->getStatusCode();
         if ($status === 204) {
             return null;
         }
-        if ($status >= 300 && $status < 400) {
+        // A client of your own can have `http_errors` off: a refusal is still an error.
+        if ($status >= 400) {
+            $this->throwFromResponse($response);
+        }
+        if ($status >= 300) {
             throw new WaysdropException("The answer is a redirect (status {$status}). It is not followed, because your key would go along.", $status);
         }
 

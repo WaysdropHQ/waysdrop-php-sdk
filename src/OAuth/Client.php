@@ -9,6 +9,7 @@ use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\GuzzleException;
 use Psr\Http\Message\ResponseInterface;
 use Waysdrop\Internal\Hidden;
+use Waysdrop\Internal\HttpSafety;
 
 final class Client
 {
@@ -35,7 +36,7 @@ final class Client
             throw new \InvalidArgumentException('clientSecret has a space, line break or other character that can\'t be in it. Copy it again.');
         }
         Util::validateClientId($this->clientId);
-        $base = rtrim($this->issuer ?? Util::inferIssuer($this->clientId), '/');
+        $base = HttpSafety::baseUrl($this->issuer ?? Util::inferIssuer($this->clientId), 'issuer');
         $this->http = new Hidden($http ?? new HttpClient(['base_uri' => $base, 'timeout' => self::TIMEOUT_SECONDS]));
     }
 
@@ -157,10 +158,8 @@ final class Client
             }
             $options['json'] = $body;
         }
-        if (!$http->getConfig('timeout')) {
-            // A client of your own with no time limit: no call may wait for ever.
-            $options['timeout'] = self::TIMEOUT_SECONDS;
-        }
+        // A client of your own with no time limit: no call may wait for ever.
+        $options += HttpSafety::timeLimit($http, self::TIMEOUT_SECONDS);
         try {
             $res = $http->request($method, $path, $options);
         } catch (BadResponseException $e) {
@@ -169,7 +168,11 @@ final class Client
             throw new OAuthException(500, message: $e->getMessage());
         }
         $status = $res->getStatusCode();
-        if ($status >= 300 && $status < 400) {
+        // A client of your own can have `http_errors` off: a refusal is still an error.
+        if ($status >= 400) {
+            throw self::refusal($res);
+        }
+        if ($status >= 300) {
             throw new OAuthException($status, message: "The answer is a redirect (status {$status}). It is not followed, because your credentials would go along.");
         }
         $text = (string) $res->getBody();

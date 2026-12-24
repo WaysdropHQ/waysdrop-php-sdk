@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace Waysdrop\Tests;
 
 use GuzzleHttp\Client as HttpClient;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
+use GuzzleHttp\Exception\TooManyRedirectsException;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\Psr7\Response;
 use PHPUnit\Framework\TestCase;
 use Waysdrop\Client;
+use Waysdrop\Internal\HttpSafety;
 use Waysdrop\OAuth\Client as OAuthClient;
 use Waysdrop\OAuth\OAuthException;
 use Waysdrop\Tests\Support\StubServer;
@@ -201,6 +205,152 @@ final class MerchantClientSafetyTest extends TestCase
             $hidden = (new \ReflectionProperty($client, 'http'))->getValue($client);
             self::assertSame(30, $hidden->value()->getConfig('timeout'));
         }
+    }
+
+    public function testTheTimeLimitDoesNotBreakWithoutGetConfig(): void
+    {
+        // Guzzle 8 removes `getConfig`.
+        self::assertSame(['timeout' => 30], HttpSafety::timeLimit(new \stdClass(), 30));
+        self::assertSame([], HttpSafety::timeLimit(new HttpClient(['timeout' => 5]), 30));
+    }
+
+    // --------------------------------------------------------- network errors
+
+    /** Everything an error carries, and the arguments of the SDK's and Guzzle's frames. */
+    private static function carried(ConnectException|RequestException $error): string
+    {
+        $request = $error->getRequest();
+        $frames = array_filter($error->getTrace(), static fn (array $frame): bool => preg_match('/\A(Waysdrop\\\\(?!Tests)|GuzzleHttp\\\\)/', $frame['class'] ?? '') === 1);
+        return (string) $error
+            . print_r($request->getHeaders(), true)
+            . $request->getUri()
+            . $request->getBody()
+            . print_r($error->getHandlerContext(), true)
+            . print_r(array_column($frames, 'args'), true);
+    }
+
+    public function testANetworkErrorKeepsItsGuzzleClassWithoutTheKeyOrToken(): void
+    {
+        $token = 'private-shopper-token';
+        $calls = [
+            [ConnectException::class, static fn () => (new Client(self::KEY, 'http://127.0.0.1:1'))->getAccount()],
+            [ConnectException::class, static fn () => (new Client(self::PUBLIC_KEY, 'http://127.0.0.1:1'))->storefront->orders->create('s', [], $token, 'key-1')],
+            [ConnectException::class, static fn () => (new Client(self::PUBLIC_KEY, 'http://private-user:private-pass@127.0.0.1:1'))->storefront->shoppers->verify('s', ['code' => 'private-code'])],
+        ];
+        // A client of your own, with the key in its settings, and each other kind of error.
+        foreach ([RequestException::class, TooManyRedirectsException::class, ConnectException::class] as $class) {
+            $mock = new MockHandler([static fn ($request) => $class === ConnectException::class
+                ? new ConnectException('boom', $request, null, ['errno' => 7, 'request_header' => 'api-key: ' . self::KEY])
+                : new $class('boom', $request, new Response(200))]);
+            $own = new HttpClient([
+                'handler' => HandlerStack::create($mock),
+                'base_uri' => 'https://api.example.com/',
+                'headers' => ['api-key' => self::KEY, 'Authorization' => 'Bearer private-token'],
+            ]);
+            $calls[] = [$class, static fn () => (new Client(self::KEY, http: $own))->createDeliveryRequest(['note' => 'kept'])];
+        }
+        foreach ($calls as $i => [$class, $call]) {
+            $error = self::failure($call);
+            self::assertSame($class, $error::class, (string) $i);
+            self::assertNull($error->getPrevious());
+            $carried = self::carried($error);
+            foreach ([self::HEX, 'private-'] as $secret) {
+                self::assertStringNotContainsString($secret, $carried, (string) $i);
+            }
+        }
+        // What is not secret stays, so the error still says what happened.
+        self::assertSame('POST', $error->getRequest()->getMethod());
+        self::assertSame('{"note":"kept"}', (string) $error->getRequest()->getBody());
+        self::assertSame(7, $error->getHandlerContext()['errno']);
+    }
+
+    // --------------------------------------------- http_errors off, own client
+
+    public function testARefusalIsAnErrorEvenWithHttpErrorsOff(): void
+    {
+        foreach ([400, 401, 500, 503] as $status) {
+            $reply = new Response($status, [], '{"success":false,"message":"Refused","data":{"a":1},"error":"nope"}');
+            $mock = new MockHandler([$reply, $reply, $reply]);
+            // Also a handler stack with no error middleware at all.
+            foreach ([HandlerStack::create($mock), new HandlerStack($mock)] as $i => $stack) {
+                if ($i === 1) {
+                    $mock->append($reply, $reply, $reply);
+                }
+                $own = new HttpClient(['handler' => $stack, 'http_errors' => false]);
+                $client = new Client(self::KEY, http: $own);
+                $oauth = new OAuthClient(self::CLIENT_ID, 'https://app.example/cb', http: $own);
+                foreach ([static fn () => $client->getAccount(), static fn () => $oauth->exchangeCode('code'), static fn () => $oauth->getUserInfo('access')] as $call) {
+                    $error = self::failure($call);
+                    self::assertTrue($error instanceof WaysdropException || $error instanceof OAuthException, $error::class);
+                    self::assertSame($status, $error->statusCode);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ ids and addresses
+
+    public function testAnIdCannotReachAnotherRoute(): void
+    {
+        $server = StubServer::replies([StubServer::ok([])]);
+        $client = new Client(self::KEY, $server->baseUrl);
+        $calls = static fn (string $id): array => [
+            static fn () => $client->cancelDeliveryRequest($id),
+            static fn () => $client->deletePackage($id),
+            static fn () => $client->getDelivery($id),
+            static fn () => $client->getPaymentByExternalReference($id),
+            static fn () => $client->storefront->catalogue->getStore($id),
+            static fn () => $client->storefront->catalogue->getProduct('s', $id),
+            static fn () => $client->storefront->orders->get('s', $id),
+            static fn () => $client->storefront->stock->list('s', $id),
+        ];
+        foreach (['', '.', '..'] as $id) {
+            foreach ($calls($id) as $i => $call) {
+                self::assertInstanceOf(\InvalidArgumentException::class, self::failure($call), "{$i} '{$id}'");
+            }
+        }
+        self::assertSame([], $server->requests());
+
+        foreach ($calls('../a b?c#d') as $call) {
+            $call();
+        }
+        foreach ($server->requests() as $request) {
+            self::assertStringContainsString('/..%2Fa%20b%3Fc%23d', $request['path']);
+            self::assertStringStartsWith('/api/', $request['path']);
+            self::assertSame([], $request['query']);
+        }
+        self::assertSame('/api/request/..%2Fa%20b%3Fc%23d/cancel', $server->requests()[0]['path']);
+    }
+
+    public function testABadBaseAddressIsRefusedWhenTheClientIsMade(): void
+    {
+        $bad = ['', 'api.waysdrop.com', '/api', 'ftp://u:PRIVATE@x.example', 'https://', 'http://:80', "https://x.example\n", 'https://a b.example', 'https://x.example:99999'];
+        foreach ($bad as $url) {
+            foreach ([static fn () => new Client(self::KEY, $url), static fn () => new OAuthClient(self::CLIENT_ID, 'https://app.example/cb', issuer: $url)] as $make) {
+                $error = self::failure($make);
+                self::assertInstanceOf(\InvalidArgumentException::class, $error, $url);
+                self::assertStringContainsString('whole address', $error->getMessage());
+                self::assertStringNotContainsString('PRIVATE', $error->getMessage());
+            }
+        }
+        foreach (['http://localhost:3000', 'https://example.com/proxy/', 'HTTPS://x.example', 'http://host.docker.internal:8000', 'http://[::1]:1'] as $url) {
+            self::assertInstanceOf(Client::class, new Client(self::KEY, $url));
+            self::assertInstanceOf(OAuthClient::class, new OAuthClient(self::CLIENT_ID, 'https://app.example/cb', issuer: $url));
+        }
+    }
+
+    /** `composer require` downloads what `git archive` would give: without these. */
+    public function testToolsAndTestsAreNotInTheShippedPackage(): void
+    {
+        $root = escapeshellarg(dirname(__DIR__));
+        exec("git -C {$root} check-attr export-ignore -- composer.phar contract phpunit.xml tests src README.md examples 2>&1", $lines, $exit);
+        self::assertSame(0, $exit, implode("\n", $lines));
+        $ignored = [];
+        foreach ($lines as $line) {
+            [$path, , $state] = explode(': ', $line);
+            $ignored[$path] = $state === 'set';
+        }
+        self::assertSame(['composer.phar' => true, 'contract' => true, 'phpunit.xml' => true, 'tests' => true, 'src' => false, 'README.md' => false, 'examples' => false], $ignored);
     }
 
     // ------------------------------------------------------------------ tokens

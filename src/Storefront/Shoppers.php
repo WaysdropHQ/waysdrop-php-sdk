@@ -43,7 +43,7 @@ final class Shoppers
      * @param StorefrontVerifyRequest $body
      * @return StorefrontShopperSession
      */
-    public function verify(string $storeId, array $body): array
+    public function verify(string $storeId, #[\SensitiveParameter] array $body): array
     {
         /** @var StorefrontShopperSession */
         return ($this->send)('POST', Request::storePath($storeId, '/shoppers/verify'), '', $body, []);
