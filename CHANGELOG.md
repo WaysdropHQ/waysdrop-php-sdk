@@ -18,6 +18,16 @@
 - **Buy at the agreed price.** `priceOfferId` on the items of `orders->quote` and `orders->create`, when the offer's `canOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `priceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `priceOfferId`.
 - **Webhook `price_offer.updated`**, typed (`StorefrontPriceOfferEventObject`).
 - New error codes: `PRICE_OFFER_NOT_FOUND`, `PRICE_OFFER_CHANGED`, `PRICE_OFFER_REFUSED`, `PRICE_OFFER_LIMIT`, `PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_IN_USE`.
+- **Your orders, without a shopper.** `$client->storefront->orders->list($storeId, ['updatedSince' => ..., 'limit' => ..., 'cursor' => ...])`: the orders of a store and its branches placed with any of your API keys, newest first. Use `updatedSince` to catch up after your server was down.
+- **Sign a shopper out.** `$client->storefront->shoppers->signOut($storeId, $shopperToken)` ends the token at once.
+- **How long a sign-in lasts.** A shopper token ends 30 minutes after its last use, at the latest 2 hours after sign-in: `expiresAt` and `sessionEndsAt` on `shoppers->verify` and `shoppers->me`.
+- **Sell from a branch.** Stock rows have `branchProductId` and `branchVariantId`: quote and order with them.
+- **Match payments.** `checkoutId` and `paymentReference` on placed orders, order lists and orders.
+- **Clearer errors.** `WaysdropException` has `$errors` (each wrong field of a `VALIDATION_FAILED`), `$nextStep` and `$correlationId` (a new last constructor argument, optional). `ErrorCodes::COMMON` lists the codes any `/api/*` call can return: a missing, wrong or expired key, limits, `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `MAINTENANCE` and `SERVICE_BUSY`. `ErrorCodes::STOREFRONT` now has every code a quote, an order, a sign-in or a price offer can answer; `PRICING_UNAVAILABLE` is 503 there, and 422 on deliveries and return quotes. `ErrorCodes::DELIVERY_REQUEST` has the two codes only `createDeliveryRequest` returns.
+- **`createDeliveryRequest` answers are typed further:** `engine`, `payment` (`DeliveryRequestPayment`) and `quote.total`. `payment.method` is how the delivery was paid; a retry leaves it out when you owed nothing.
+- **Deprecated:** `fx.source` of a wallet debit on `createMultiStopDelivery`. It is still sent; don't use it.
+- Also new on Storefront answers: `closedUntil` on stores and branches, `closedUntil` and `closedUntilLabel` on a quote's `opening`, `lon` on a branch's `location`, `kind` on a quote's offers and progress, `reason` on a quote line's `issue`, and the refund states `DECLINED` and `NEEDS_SUPPORT`.
+- Docs: `STORE_NOT_TRADING` does not stop reads of orders, returns, price offers and `shoppers->me`.
 
 ## 2.4.0 (API 3.1.0) - 2026-12-23
 

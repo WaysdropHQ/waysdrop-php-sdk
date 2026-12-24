@@ -7,7 +7,8 @@ namespace Waysdrop\Storefront;
 use Closure;
 
 /**
- * An order's return: status, quote, booking. Every call needs the shopper token.
+ * An order's return: status, quote, booking. Every call needs the shopper token. Returns work
+ * while the store cannot trade.
  *
  * @phpstan-import-type StorefrontReturn from \Waysdrop\Types\StorefrontTypes
  * @phpstan-import-type StorefrontReturnQuoteRequest from \Waysdrop\Types\StorefrontTypes

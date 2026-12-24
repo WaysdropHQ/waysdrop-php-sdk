@@ -28,8 +28,9 @@ final class RecipientPhoneRequiredException extends WaysdropException
         ?array $quota = null,
         ?string $path = null,
         ?int $retryAfterSeconds = null,
+        ?string $correlationId = null,
     ) {
-        parent::__construct($message, $statusCode, $details, $quota, $path, $retryAfterSeconds);
+        parent::__construct($message, $statusCode, $details, $quota, $path, $retryAfterSeconds, $correlationId);
         $this->field = parent::field() ?? 'dropoffs.recipient.phone';
         $this->dropoffIndex = preg_match('/^dropoffs\[([0-9]+)\]/', $this->field, $m) === 1 ? (int) $m[1] : null;
     }

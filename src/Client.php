@@ -138,6 +138,10 @@ final class Client
      * delivery and send the same one on every retry. A repeat returns the first delivery and
      * charges nothing again; without a key every call creates one.
      *
+     * A new delivery's answer has `engine`, `payment` (your part) and `quote` (the whole fee);
+     * they are absent when `externalReference` matched an older delivery. Only this call answers
+     * the codes of `ErrorCodes::DELIVERY_REQUEST`.
+     *
      * @return CreateDeliveryResponse
      * @throws \InvalidArgumentException when the idempotency key is malformed (nothing is sent)
      */
@@ -342,14 +346,14 @@ final class Client
             $this->throwFromResponse($response);
         }
         if ($status >= 300) {
-            throw new WaysdropException("The answer is a redirect (status {$status}). It is not followed, because your key would go along.", $status);
+            throw self::unreadable($response, "The answer is a redirect (status {$status}). It is not followed, because your key would go along.");
         }
 
         /** @var mixed $data */
         $data = json_decode((string) $response->getBody(), true);
         if (!is_array($data)) {
             // A proxy's page, or nothing at all. Its text is not repeated.
-            throw new WaysdropException(self::notOurAnswer($status), $status);
+            throw self::unreadable($response, self::notOurAnswer($status));
         }
 
         if (isset($data['success'], $data['data']) && $data['success'] === true) {
@@ -362,6 +366,30 @@ final class Client
     private static function notOurAnswer(int $status): string
     {
         return "The answer (status {$status}) is not from the Waysdrop API.";
+    }
+
+    /** A redirect, or a body that is not JSON: only the headers can be read. */
+    private static function unreadable(#[\SensitiveParameter] \Psr\Http\Message\ResponseInterface $response, string $message): WaysdropException
+    {
+        return new WaysdropException(
+            $message,
+            $response->getStatusCode(),
+            retryAfterSeconds: self::retryAfterSeconds($response),
+            correlationId: self::correlationHeader($response),
+        );
+    }
+
+    /** `Retry-After` in delta-seconds; an HTTP-date is ignored. */
+    private static function retryAfterSeconds(#[\SensitiveParameter] \Psr\Http\Message\ResponseInterface $response): ?int
+    {
+        $value = $response->getHeaderLine('Retry-After');
+        return preg_match('/^[0-9]{1,6}$/D', $value) === 1 ? (int) $value : null;
+    }
+
+    private static function correlationHeader(#[\SensitiveParameter] \Psr\Http\Message\ResponseInterface $response): ?string
+    {
+        $value = $response->getHeaderLine('X-Correlation-Id');
+        return $value !== '' ? $value : null;
     }
 
     /** @param array<string, mixed> $body */
@@ -390,15 +418,17 @@ final class Client
         $fallback = is_array($decoded) ? $response->getReasonPhrase() : self::notOurAnswer($response->getStatusCode());
         $message = is_string($data['message'] ?? null) ? $data['message'] : $fallback;
         $details = is_array($data['details'] ?? null) ? $data['details'] : null;
-        $retryAfter = $response->getHeaderLine('Retry-After');
+        $correlationId = is_string($data['correlationId'] ?? null) && $data['correlationId'] !== ''
+            ? $data['correlationId']
+            : self::correlationHeader($response);
         $args = [
             $message,
             (int) ($data['statusCode'] ?? $response->getStatusCode()),
             $details,
             is_array($data['quota'] ?? null) ? $data['quota'] : null,
             is_string($data['path'] ?? null) ? $data['path'] : null,
-            // Delta-seconds only; an HTTP-date is ignored.
-            preg_match('/^[0-9]{1,6}$/D', $retryAfter) === 1 ? (int) $retryAfter : null,
+            self::retryAfterSeconds($response),
+            $correlationId,
         ];
         throw ($details['code'] ?? null) === 'RECIPIENT_PHONE_REQUIRED'
             ? new RecipientPhoneRequiredException(...$args)

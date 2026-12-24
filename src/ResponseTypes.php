@@ -94,6 +94,24 @@ namespace Waysdrop\Types;
  *   planVersion?: int|null,
  *   outcome?: DropOutcome|null
  * }
+ * What was taken from one wallet: `amount` in its own currency, `covers` in the delivery's.
+ * @phpstan-type DeliveryRequestDebit array{amount: MoneyWire, covers: MoneyWire}
+ * Your part of the payment of createDeliveryRequest (the recipient's is in `deliveryFee.recipient`).
+ * A retry with the same idempotency key can leave out every key but `status`. `PAID` also when you
+ * owe nothing; `PENDING`: the CHECKOUT is not paid yet. `method` is how the delivery was paid: a
+ * retry leaves it out when you owed nothing. `due` is your part of the fee. `packageValue` is there
+ * with `payPackageValue`.
+ * @phpstan-type DeliveryRequestPayment array{
+ *   status: 'PAID'|'PENDING'|string,
+ *   method?: 'WALLET'|'CHECKOUT'|string,
+ *   walletChannel?: 'MERCHANT'|string,
+ *   reference?: string,
+ *   due?: MoneyWire,
+ *   debits?: list<DeliveryRequestDebit>,
+ *   packageValue?: array{amount: MoneyWire, debits: list<DeliveryRequestDebit>}
+ * }
+ * `engine`, `payment` and `quote` are absent when `externalReference` matched an older delivery.
+ * `quote.total` is the whole delivery fee, whoever pays it.
  * @phpstan-type CreateDeliveryResponse array{
  *   id: string,
  *   status: string,
@@ -106,7 +124,10 @@ namespace Waysdrop\Types;
  *   charge_currency?: string,
  *   charge_amount?: float,
  *   authorization_url?: string,
- *   checkout_url?: string
+ *   checkout_url?: string,
+ *   engine?: 'V2'|string,
+ *   payment?: DeliveryRequestPayment,
+ *   quote?: array{total: MoneyWire|null}
  * }
  * @phpstan-type CancelDeliveryResponse array{delivery: array{id: string}}
  * @phpstan-type MerchantWallet array{
@@ -314,6 +335,8 @@ namespace Waysdrop\Types;
  *   engine: DeliveryEngine,
  *   stopCount: int
  * }
+ * `fx.source` is deprecated (Waysdrop's own name for where the rate came from): it is still sent,
+ * don't use it.
  * @phpstan-type WalletDebit array{
  *   amount: MoneyWire,
  *   covers: MoneyWire,

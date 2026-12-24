@@ -412,11 +412,12 @@ final class StorefrontTest extends TestCase
     // 13. ErrorCodes::STOREFRONT agrees with MULTI_STOP_ERROR_STATUS on shared codes.
     public function testStorefrontErrorStatusAgreesWithMultiStop(): void
     {
-        $this->assertCount(45, ErrorCodes::STOREFRONT);
+        $this->assertCount(71, ErrorCodes::STOREFRONT);
         foreach (ErrorCodes::STOREFRONT as $code => $status) {
             $this->assertGreaterThanOrEqual(400, $status, $code);
             $this->assertLessThan(600, $status, $code);
-            if (array_key_exists($code, WaysdropException::MULTI_STOP_ERROR_STATUS)) {
+            // The one code with another status per family: 503 here, 422 on deliveries.
+            if ($code !== 'PRICING_UNAVAILABLE' && array_key_exists($code, WaysdropException::MULTI_STOP_ERROR_STATUS)) {
                 $this->assertSame(WaysdropException::MULTI_STOP_ERROR_STATUS[$code], $status, $code);
             }
         }

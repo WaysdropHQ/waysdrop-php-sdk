@@ -53,9 +53,29 @@ class WaysdropException extends \RuntimeException
     public const DROP_CODE_UNREACHABLE = 'DROP_CODE_UNREACHABLE';
 
     /**
+     * `details.errors`: what is wrong with a `VALIDATION_FAILED` request, one entry per problem.
+     * `field` is the path from the top of the body, query or URL (`items.0.quantity`). Empty on
+     * any other error, and when no single field is to blame (a body that is not JSON): the message
+     * says what is.
+     *
+     * @var list<array{field: string, message: string}>
+     */
+    public readonly array $errors;
+
+    /**
+     * `details.nextStep`: what to do now, in English, for you and your team. Don't show it to a
+     * shopper. Always there on a refused key, a 429, `MAINTENANCE` and `SERVICE_BUSY`.
+     */
+    public readonly ?string $nextStep;
+
+    /**
      * @param array<string, mixed>|null $details
      * @param array<string, mixed>|null $quota
-     * @param int|null $retryAfterSeconds From the Retry-After header (429, 409 IDEMPOTENCY_REQUEST_IN_PROGRESS), when sent
+     * @param int|null $retryAfterSeconds From the Retry-After header, when sent. Every 429 has it but
+     *   `PRICE_OFFER_LIMIT` with `details.limit` `TOO_MANY_LIVE`; so do `SERVICE_BUSY`, `MAINTENANCE`
+     *   and `IDEMPOTENCY_REQUEST_IN_PROGRESS`.
+     * @param string|null $correlationId The id of this call, from the body or the `X-Correlation-Id`
+     *   header. Log it, and send it to Waysdrop support.
      */
     public function __construct(
         string $message,
@@ -64,8 +84,11 @@ class WaysdropException extends \RuntimeException
         public readonly ?array $quota = null,
         public readonly ?string $path = null,
         public readonly ?int $retryAfterSeconds = null,
+        public readonly ?string $correlationId = null,
     ) {
         parent::__construct($message, $statusCode);
+        $this->errors = self::fieldErrors($details['errors'] ?? null);
+        $this->nextStep = is_string($details['nextStep'] ?? null) ? $details['nextStep'] : null;
     }
 
     /** The API's machine-readable code from details.code (e.g. PACKAGE_SIZE_REMOVED), or null. */
@@ -93,5 +116,21 @@ class WaysdropException extends \RuntimeException
     public static function isCode(\Throwable $e, string $code): bool
     {
         return $e instanceof self && $e->apiCode() === $code;
+    }
+
+    /**
+     * `details.errors`, without anything that is not a field and a message. O(n).
+     *
+     * @return list<array{field: string, message: string}>
+     */
+    private static function fieldErrors(mixed $value): array
+    {
+        $errors = [];
+        foreach (is_array($value) ? $value : [] as $entry) {
+            if (is_array($entry) && is_string($entry['field'] ?? null) && is_string($entry['message'] ?? null)) {
+                $errors[] = ['field' => $entry['field'], 'message' => $entry['message']];
+            }
+        }
+        return $errors;
     }
 }

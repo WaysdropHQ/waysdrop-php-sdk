@@ -13,7 +13,8 @@ use Closure;
  *
  * A malformed idempotency key, and an empty shopper token where a route needs one, throw
  * `\InvalidArgumentException` before any request. Errors are `WaysdropException` with the code in
- * `apiCode()` (see `ErrorCodes::STOREFRONT`).
+ * `apiCode()` (see `ErrorCodes::STOREFRONT`, and `ErrorCodes::COMMON` for what any call can
+ * return), with `$nextStep`, `$correlationId` and, on `VALIDATION_FAILED`, `$errors`.
  */
 final class Storefront
 {
