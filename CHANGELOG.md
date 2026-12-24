@@ -2,6 +2,18 @@
 
 ## 2.5.0 (API 3.1.0) - unreleased
 
+- **Courier API** for courier companies, in `Waysdrop\Courier`: `CourierClient` with a courier key (`wsc_test_` / `wsc_live_`) and a method for each of the 29 operations (jobs, stops, riders, vehicles, practice). Safe retries with one idempotency key, `CourierError` with a stable `errorCode` and `nextStep`, lists you can `foreach`, photo uploads, and `CourierWebhooks::constructCourierEvent` for the ten typed events, `ping` included. Types and doc comments are made from the API contract. Example: `examples/courier/practice-job.php`.
+- The package no longer ships `composer.phar`, the tests or the contract tooling.
+- **Safer existing clients** (`Client`, its `storefront`, and `OAuth\Client`):
+    - Redirects are not followed: the key, secret or token would go along. A redirect is a `WaysdropException` (`OAuthException` for OAuth) with its status.
+    - `var_dump` and `print_r` of a client no longer show the API key or the client secret, and a client cannot be serialised.
+    - An answer that is not JSON is a `WaysdropException` / `OAuthException` with the status, never a `JsonException`, and it never repeats the answer's text. An `OAuthException` for a 5xx now has that status, not 500.
+    - With your own Guzzle client that has no `timeout`, calls now have one of 30 seconds.
+    - With your own Guzzle client that has `http_errors` off, a 4xx or 5xx is now an error too, not a result.
+    - A network error is still Guzzle's `ConnectException` / `RequestException`, but the request it holds has no API key or shopper token (and no body on the shopper sign-in routes), and it has no `getPrevious()`.
+    - An id or reference that is empty, `.` or `..` is an `InvalidArgumentException`, and `cancelDeliveryRequest` and `deletePackage` now encode theirs: none can reach another route.
+    - A `baseUrl` or `issuer` that is not a whole `http(s)` address is refused when the client is made.
+    - A `clientSecret`, access token or shopper token with a space, line break or other character that can't be in a header is an `InvalidArgumentException` before anything is sent. It never repeats the value. An API key with a line break at its end is now refused too.
 - **Price offers in the Storefront API.** `$client->storefront->priceOffers`: `bounds`, `make`, `list`, `get`, `accept`, `counter`, `decline`, `withdraw`. A signed-in shopper offers your store a lower price on a product whose `takesPriceOffers` is true. Every call takes the shopper token; those that change something also take an idempotency key and need a phone sign-in. Your store answers in Waysdrop.
 - **Buy at the agreed price.** `priceOfferId` on the items of `orders->quote` and `orders->create`, when the offer's `canOrder` is true. It is sold at the agreed price or refused (`PRICE_OFFER_UNAVAILABLE`), never at the full price instead. Quote lines and order items have `priceSource` (`LIST`, `OFFER`, `PRICE_OFFER`) and `priceOfferId`.
 - **Webhook `price_offer.updated`**, typed (`StorefrontPriceOfferEventObject`).

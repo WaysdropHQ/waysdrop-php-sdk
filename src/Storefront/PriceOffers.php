@@ -30,7 +30,7 @@ final class PriceOffers
      * @param StorefrontPriceOfferItem $item
      * @return StorefrontPriceOfferBounds
      */
-    public function bounds(string $storeId, array $item, string $shopperToken): array
+    public function bounds(string $storeId, array $item, #[\SensitiveParameter] string $shopperToken): array
     {
         $query = Request::query([
             ['variantId', $item['variantId'] ?? null],
@@ -47,7 +47,7 @@ final class PriceOffers
      * @param StorefrontMakePriceOfferRequest $body
      * @return StorefrontPriceOffer
      */
-    public function make(string $storeId, array $body, string $shopperToken, string $idempotencyKey): array
+    public function make(string $storeId, array $body, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey): array
     {
         return $this->write($storeId, '', $body, $shopperToken, $idempotencyKey);
     }
@@ -58,7 +58,7 @@ final class PriceOffers
      * @param array{limit?: int, cursor?: string} $page
      * @return array{items: list<StorefrontPriceOffer>, page: array{limit: int, nextCursor: string|null}}
      */
-    public function list(string $storeId, string $shopperToken, array $page = []): array
+    public function list(string $storeId, #[\SensitiveParameter] string $shopperToken, array $page = []): array
     {
         /** @var array{items: list<StorefrontPriceOffer>, page: array{limit: int, nextCursor: string|null}} */
         return $this->read($storeId, '', Request::query(Request::pagePairs($page)), $shopperToken);
@@ -69,7 +69,7 @@ final class PriceOffers
      *
      * @return StorefrontPriceOffer
      */
-    public function get(string $storeId, string $offerId, string $shopperToken): array
+    public function get(string $storeId, string $offerId, #[\SensitiveParameter] string $shopperToken): array
     {
         /** @var StorefrontPriceOffer */
         return $this->read($storeId, '/' . Request::seg($offerId), '', $shopperToken);
@@ -80,7 +80,7 @@ final class PriceOffers
      *
      * @return StorefrontPriceOffer
      */
-    public function accept(string $storeId, string $offerId, string $shopperToken, string $idempotencyKey): array
+    public function accept(string $storeId, string $offerId, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey): array
     {
         return $this->write($storeId, '/' . Request::seg($offerId) . '/accept', [], $shopperToken, $idempotencyKey);
     }
@@ -90,7 +90,7 @@ final class PriceOffers
      *
      * @return StorefrontPriceOffer
      */
-    public function counter(string $storeId, string $offerId, string $unitPriceMinor, string $shopperToken, string $idempotencyKey): array
+    public function counter(string $storeId, string $offerId, string $unitPriceMinor, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey): array
     {
         return $this->write($storeId, '/' . Request::seg($offerId) . '/counter', ['unitPriceMinor' => $unitPriceMinor], $shopperToken, $idempotencyKey);
     }
@@ -101,7 +101,7 @@ final class PriceOffers
      * @param 'PRICE_TOO_HIGH'|'OTHER'|null $reason
      * @return StorefrontPriceOffer
      */
-    public function decline(string $storeId, string $offerId, string $shopperToken, string $idempotencyKey, ?string $reason = null, ?string $note = null): array
+    public function decline(string $storeId, string $offerId, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey, ?string $reason = null, ?string $note = null): array
     {
         $body = array_filter(['reason' => $reason, 'note' => $note], static fn (?string $v): bool => $v !== null);
         // The server needs a JSON object here even with neither field: an empty PHP array would send no body.
@@ -113,12 +113,12 @@ final class PriceOffers
      *
      * @return StorefrontPriceOffer
      */
-    public function withdraw(string $storeId, string $offerId, string $shopperToken, string $idempotencyKey): array
+    public function withdraw(string $storeId, string $offerId, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey): array
     {
         return $this->write($storeId, '/' . Request::seg($offerId) . '/withdraw', [], $shopperToken, $idempotencyKey);
     }
 
-    private function read(string $storeId, string $rest, string $query, string $shopperToken): mixed
+    private function read(string $storeId, string $rest, string $query, #[\SensitiveParameter] string $shopperToken): mixed
     {
         $headers = Request::shopperHeaders($shopperToken, true);
         return ($this->send)('GET', Request::storePath($storeId, '/price-offers' . $rest), $query, [], $headers);
@@ -128,7 +128,7 @@ final class PriceOffers
      * @param array<string, mixed>|\stdClass $body
      * @return StorefrontPriceOffer
      */
-    private function write(string $storeId, string $rest, array|\stdClass $body, string $shopperToken, string $idempotencyKey): array
+    private function write(string $storeId, string $rest, array|\stdClass $body, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey): array
     {
         $headers = Request::shopperHeaders($shopperToken, true) + Request::keyHeaders($idempotencyKey);
         /** @var StorefrontPriceOffer */

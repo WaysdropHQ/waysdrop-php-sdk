@@ -6,7 +6,11 @@ namespace Waysdrop;
 
 use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\Exception\ClientException;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Exception\ServerException;
+use Waysdrop\Internal\Hidden;
+use Waysdrop\Internal\HttpSafety;
 
 /**
  * @phpstan-import-type AccountSummary from Types\ResponseTypes
@@ -33,34 +37,57 @@ use GuzzleHttp\Exception\ServerException;
  */
 final class Client
 {
+    private const TIMEOUT_SECONDS = 30;
+
     /**
      * The Storefront API (`/api/stores`): sell your own stores on your own site. Secret key only.
      * Its routes never take the client's display currency: pass `currency` where a call has it.
      */
     public readonly Storefront\Storefront $storefront;
 
-    private HttpClient $http;
+    /** @var Hidden<HttpClient> a client of your own can carry the key in its settings */
+    private Hidden $http;
+    /** @var Hidden<string>|null null with your own `$http`, which sends its own headers */
+    private ?Hidden $key;
     private string $displayCurrency;
 
     public function __construct(
-        private readonly string $apiKey,
+        #[\SensitiveParameter] string $apiKey,
         ?string $baseUrl = null,
         private readonly ?string $correlationId = null,
         ?HttpClient $http = null,
         string $displayCurrency = '',
     ) {
-        Util::validateApiKey($apiKey);
+        $key = new Hidden($apiKey);
+        // So that no error from here on can show it, also before PHP 8.2.
+        $apiKey = '';
+        Util::validateApiKey($key->value());
         $this->displayCurrency = $displayCurrency;
-        $this->http = $http ?? new HttpClient([
-            'base_uri' => rtrim($baseUrl ?? Util::inferBaseUrl($apiKey), '/') . '/',
-            'timeout' => 30,
+        $this->key = $http === null ? $key : null;
+        $this->http = new Hidden($http ?? new HttpClient([
+            'base_uri' => HttpSafety::baseUrl($baseUrl ?? Util::inferBaseUrl($key->value()), 'baseUrl') . '/',
+            'timeout' => self::TIMEOUT_SECONDS,
             'headers' => array_filter([
-                'api-key' => $apiKey,
                 'Accept' => 'application/json',
                 'X-Correlation-Id' => $correlationId,
             ]),
-        ]);
+        ]));
         $this->storefront = new Storefront\Storefront($this->storefrontSend(...));
+    }
+
+    /**
+     * What `var_dump` and `print_r` show: never the key.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return ['apiKey' => '[hidden]', 'displayCurrency' => $this->displayCurrency, 'correlationId' => $this->correlationId];
+    }
+
+    public function __serialize(): array
+    {
+        throw new \LogicException('A Waysdrop client holds your API key and cannot be serialised. Make a new one where you need it.');
     }
 
     /** @return AccountSummary */
@@ -128,7 +155,7 @@ final class Client
     /** @return CancelDeliveryResponse */
     public function cancelDeliveryRequest(string $deliveryId): mixed
     {
-        return $this->post("api/request/{$deliveryId}/cancel", []);
+        return $this->post('api/request/' . Storefront\Request::seg($deliveryId) . '/cancel', []);
     }
 
     /**
@@ -144,7 +171,7 @@ final class Client
 
     public function deletePackage(string $packageId): void
     {
-        $this->request('DELETE', "api/package/{$packageId}");
+        $this->request('DELETE', 'api/package/' . Storefront\Request::seg($packageId));
     }
 
     /** @return list<DeliveryPackage> */
@@ -186,7 +213,7 @@ final class Client
     /** @return DeliveryDetail */
     public function getDelivery(string $deliveryId, ?string $currency = null): mixed
     {
-        return $this->get('api/deliveries/' . rawurlencode($deliveryId), $this->currencyQuery($currency));
+        return $this->get('api/deliveries/' . Storefront\Request::seg($deliveryId), $this->currencyQuery($currency));
     }
 
     /**
@@ -242,7 +269,7 @@ final class Client
     /** @return array<string, mixed> */
     public function getPaymentByExternalReference(string $externalReference): mixed
     {
-        $encoded = rawurlencode($externalReference);
+        $encoded = Storefront\Request::seg($externalReference);
         return $this->get("api/payments/by-external-reference/{$encoded}");
     }
 
@@ -253,7 +280,7 @@ final class Client
      * @param array<string, mixed>|\stdClass $body An empty array sends no body; an empty object sends `{}`
      * @param array<string, string> $headers
      */
-    private function storefrontSend(string $method, string $path, string $query, array|\stdClass $body, array $headers): mixed
+    private function storefrontSend(string $method, string $path, string $query, #[\SensitiveParameter] array|\stdClass $body, #[\SensitiveParameter] array $headers): mixed
     {
         return $this->request($method, $path, body: $body, query: $query, headers: $headers);
     }
@@ -275,14 +302,21 @@ final class Client
      * @param array<string, mixed>|string $query A ready query string is sent as is
      * @param array<string, string> $headers Per-request headers; `api-key` and `Accept` are never overridden
      */
-    private function request(string $method, string $path, array|\stdClass $body = [], array|string $query = [], array $headers = []): mixed
+    private function request(string $method, string $path, #[\SensitiveParameter] array|\stdClass $body = [], array|string $query = [], #[\SensitiveParameter] array $headers = []): mixed
     {
-        $options = [];
+        // Followed, a redirect would carry the key to another address.
+        $options = ['allow_redirects' => false];
         foreach ($headers as $name => $value) {
             if (!in_array(strtolower($name), ['api-key', 'accept'], true)) {
                 $options['headers'][$name] = $value;
             }
         }
+        if ($this->key !== null) {
+            $options['headers']['api-key'] = $this->key->value();
+        }
+        $http = $this->http->value();
+        // A client of your own with no time limit: no call may wait for ever.
+        $options += HttpSafety::timeLimit($http, self::TIMEOUT_SECONDS);
         if ($body !== []) {
             $options['json'] = $body;
         }
@@ -291,23 +325,43 @@ final class Client
         }
 
         try {
-            $response = $this->http->request($method, $path, $options);
+            $response = $http->request($method, $path, $options);
         } catch (ClientException|ServerException $e) {
             $this->throwFromResponse($e->getResponse());
+        } catch (ConnectException|RequestException $e) {
+            // The same class as before, but its request no longer holds the key.
+            throw HttpSafety::rebuild(...HttpSafety::parts($e));
         }
 
-        if ($response->getStatusCode() === 204) {
+        $status = $response->getStatusCode();
+        if ($status === 204) {
             return null;
         }
+        // A client of your own can have `http_errors` off: a refusal is still an error.
+        if ($status >= 400) {
+            $this->throwFromResponse($response);
+        }
+        if ($status >= 300) {
+            throw new WaysdropException("The answer is a redirect (status {$status}). It is not followed, because your key would go along.", $status);
+        }
 
-        /** @var array<string, mixed> $data */
-        $data = json_decode((string) $response->getBody(), true, 512, JSON_THROW_ON_ERROR);
+        /** @var mixed $data */
+        $data = json_decode((string) $response->getBody(), true);
+        if (!is_array($data)) {
+            // A proxy's page, or nothing at all. Its text is not repeated.
+            throw new WaysdropException(self::notOurAnswer($status), $status);
+        }
 
         if (isset($data['success'], $data['data']) && $data['success'] === true) {
             return $data['data'];
         }
 
         return $data;
+    }
+
+    private static function notOurAnswer(int $status): string
+    {
+        return "The answer (status {$status}) is not from the Waysdrop API.";
     }
 
     /** @param array<string, mixed> $body */
@@ -327,11 +381,14 @@ final class Client
         return $c !== '' ? ['currency' => $c] : [];
     }
 
-    private function throwFromResponse(\Psr\Http\Message\ResponseInterface $response): never
+    private function throwFromResponse(#[\SensitiveParameter] \Psr\Http\Message\ResponseInterface $response): never
     {
+        /** @var mixed $decoded */
+        $decoded = json_decode((string) $response->getBody(), true);
         /** @var array<string, mixed> $data */
-        $data = json_decode((string) $response->getBody(), true) ?: [];
-        $message = is_string($data['message'] ?? null) ? $data['message'] : $response->getReasonPhrase();
+        $data = is_array($decoded) ? $decoded : [];
+        $fallback = is_array($decoded) ? $response->getReasonPhrase() : self::notOurAnswer($response->getStatusCode());
+        $message = is_string($data['message'] ?? null) ? $data['message'] : $fallback;
         $details = is_array($data['details'] ?? null) ? $data['details'] : null;
         $retryAfter = $response->getHeaderLine('Retry-After');
         $args = [

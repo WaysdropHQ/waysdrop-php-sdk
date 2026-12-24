@@ -27,7 +27,7 @@ final class Returns
      * @return StorefrontReturn
      * @throws \InvalidArgumentException when `$shopperToken` is empty (nothing is sent)
      */
-    public function get(string $storeId, string $orderId, string $shopperToken): array
+    public function get(string $storeId, string $orderId, #[\SensitiveParameter] string $shopperToken): array
     {
         $headers = Request::shopperHeaders($shopperToken, true);
         /** @var StorefrontReturn */
@@ -41,7 +41,7 @@ final class Returns
      * @return StorefrontReturnQuote
      * @throws \InvalidArgumentException when `$shopperToken` is empty (nothing is sent)
      */
-    public function quote(string $storeId, string $orderId, array $body, string $shopperToken): array
+    public function quote(string $storeId, string $orderId, array $body, #[\SensitiveParameter] string $shopperToken): array
     {
         $headers = Request::shopperHeaders($shopperToken, true);
         /** @var StorefrontReturnQuote */
@@ -56,7 +56,7 @@ final class Returns
      * @return StorefrontReturn
      * @throws \InvalidArgumentException when the token is empty or the key is malformed (nothing is sent)
      */
-    public function book(string $storeId, string $orderId, array $body, string $shopperToken, string $idempotencyKey): array
+    public function book(string $storeId, string $orderId, array $body, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey): array
     {
         $headers = Request::shopperHeaders($shopperToken, true) + Request::keyHeaders($idempotencyKey);
         /** @var StorefrontReturn */

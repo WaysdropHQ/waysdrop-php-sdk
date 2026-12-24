@@ -6,10 +6,11 @@ namespace Waysdrop;
 
 final class Util
 {
-    private const SECRET_KEY_PATTERN = '/^wsp_(live|staging)_[a-f0-9]{64}$/';
-    private const PUBLIC_KEY_PATTERN = '/^wsp_pub_(live|staging)_[a-f0-9]{64}$/';
+    // `\A...\z`: `$` would let a last line break through, and Guzzle repeats a bad header in its error.
+    private const SECRET_KEY_PATTERN = '/\Awsp_(live|staging)_[a-f0-9]{64}\z/';
+    private const PUBLIC_KEY_PATTERN = '/\Awsp_pub_(live|staging)_[a-f0-9]{64}\z/';
 
-    public static function validateApiKey(string $apiKey): void
+    public static function validateApiKey(#[\SensitiveParameter] string $apiKey): void
     {
         if (
             !preg_match(self::SECRET_KEY_PATTERN, $apiKey)
@@ -22,7 +23,7 @@ final class Util
     }
 
     /** @return 'secret'|'public' */
-    public static function inferKeyType(string $apiKey): string
+    public static function inferKeyType(#[\SensitiveParameter] string $apiKey): string
     {
         if (preg_match(self::PUBLIC_KEY_PATTERN, $apiKey)) {
             return 'public';
@@ -33,7 +34,7 @@ final class Util
         throw new \InvalidArgumentException('Invalid API key format');
     }
 
-    public static function inferBaseUrl(string $apiKey): string
+    public static function inferBaseUrl(#[\SensitiveParameter] string $apiKey): string
     {
         if (str_contains($apiKey, '_staging_')) {
             return 'https://staging-api.waysdrop.com';

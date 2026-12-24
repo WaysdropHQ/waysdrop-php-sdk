@@ -43,7 +43,7 @@ final class Shoppers
      * @param StorefrontVerifyRequest $body
      * @return StorefrontShopperSession
      */
-    public function verify(string $storeId, array $body): array
+    public function verify(string $storeId, #[\SensitiveParameter] array $body): array
     {
         /** @var StorefrontShopperSession */
         return ($this->send)('POST', Request::storePath($storeId, '/shoppers/verify'), '', $body, []);
@@ -56,7 +56,7 @@ final class Shoppers
      * @return StorefrontShopper
      * @throws \InvalidArgumentException when `$shopperToken` is empty (nothing is sent)
      */
-    public function me(string $storeId, string $shopperToken, array $page = []): array
+    public function me(string $storeId, #[\SensitiveParameter] string $shopperToken, array $page = []): array
     {
         $headers = Request::shopperHeaders($shopperToken, true);
         $query = Request::query(Request::pagePairs($page));
