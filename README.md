@@ -81,7 +81,7 @@ try {
 | 503 | `MAINTENANCE` | Nothing was done. Send it again after `$e->retryAfterSeconds`, with the same idempotency key. |
 | 503 | `SERVICE_BUSY` | The problem is on our side. Keep the key and the shopper token, and try again after `$e->retryAfterSeconds`, with the same idempotency key. |
 
-`$e->nextStep` is always there on a refused key, a 429, `MAINTENANCE` and `SERVICE_BUSY`. It is for you and your team: don't show it to shoppers. Log `$e->correlationId`, and send it to Waysdrop support when you need help.
+`$e->nextStep` is always there on a refused key, `MAINTENANCE`, `SERVICE_BUSY` and the 429s above. It is for you and your team: don't show it to shoppers. Log `$e->correlationId`, and send it to Waysdrop support when you need help.
 
 An answer that is not JSON (a proxy's error page) or a redirect is a `WaysdropException` too, with its `statusCode` and no `apiCode()`.
 
@@ -134,12 +134,15 @@ $pricing = $client->getPricing([
 | ------------------------------------------------------- | ------------------------------ |
 | `createDeliveryRequest(array $body, ?string $currency, ?string $idempotencyKey)` | `POST /api/request`            |
 | `cancelDeliveryRequest(string $deliveryId)`             | `POST /api/request/:id/cancel` |
+| `resendCollectionLink(string $deliveryId)`              | `POST /api/deliveries/:id/collection-link` |
 | `listDeliveries(array $params = [])`                    | `GET /api/deliveries`          |
 | `getDelivery(string $deliveryId, ?string $currency)`    | `GET /api/deliveries/:id`      |
 
 To make a retry of a create safe, pass one `$idempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
 
 A new delivery's answer has `engine`, `payment` (what you paid, or still have to) and `quote['total']` (the whole fee). They are absent when `externalReference` matched an older delivery.
+
+`resendCollectionLink` sends the pickup contact a new link to confirm the courier's code, when they lost it (1 a minute and 5 a day per pickup). It answers `sentTo` and `expiresAt`. Its codes are in `ErrorCodes::COLLECTION_LINK`; on `COLLECTION_LINK_LIMIT`, wait `$e->details['retryAfterSec']` seconds.
 
 Pass query params to `listDeliveries` as keys: `status`, `search`, `page`, `limit`, `currency`.
 

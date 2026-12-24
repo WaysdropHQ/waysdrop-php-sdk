@@ -19,6 +19,7 @@
 - **Webhook `price_offer.updated`**, typed (`StorefrontPriceOfferEventObject`).
 - New error codes: `PRICE_OFFER_NOT_FOUND`, `PRICE_OFFER_CHANGED`, `PRICE_OFFER_REFUSED`, `PRICE_OFFER_LIMIT`, `PRICE_OFFER_UNAVAILABLE`, `PRICE_OFFER_IN_USE`.
 - **Your orders, without a shopper.** `$client->storefront->orders->list($storeId, ['updatedSince' => ..., 'limit' => ..., 'cursor' => ...])`: the orders of a store and its branches placed with any of your API keys, newest first. Use `updatedSince` to catch up after your server was down.
+- **Resend the pickup link.** `$client->resendCollectionLink($deliveryId)` sends the pickup contact a new link to confirm the courier's code (1 a minute and 5 a day per pickup). Its codes are in `ErrorCodes::COLLECTION_LINK`.
 - **Sign a shopper out.** `$client->storefront->shoppers->signOut($storeId, $shopperToken)` ends the token at once.
 - **How long a sign-in lasts.** A shopper token ends 30 minutes after its last use, at the latest 2 hours after sign-in: `expiresAt` and `sessionEndsAt` on `shoppers->verify` and `shoppers->me`.
 - **Sell from a branch.** Stock rows have `branchProductId` and `branchVariantId`: quote and order with them.

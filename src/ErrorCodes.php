@@ -53,6 +53,17 @@ final class ErrorCodes
         'DELIVERY_TYPE_NOT_SUPPORTED' => 422,
     ];
 
+    /** The codes of `Client::resendCollectionLink()`. */
+    public const COLLECTION_LINK = [
+        'DELIVERY_NOT_FOUND' => 404,
+        // No courier yet: the link is sent by itself once one takes the delivery.
+        'COLLECTION_NOT_READY' => 409,
+        // `details.reason`: FINISHED, NO_LINK_USED or NO_CONTACT.
+        'COLLECTION_LINK_NOT_NEEDED' => 409,
+        // 1 a minute and 5 a day per pickup: wait `details.retryAfterSec` seconds.
+        'COLLECTION_LINK_LIMIT' => 429,
+    ];
+
     /**
      * The Storefront routes (`$client->storefront`, API 3.1.0); what any call can return is in
      * `COMMON`. A code shared with `WaysdropException::MULTI_STOP_ERROR_STATUS` has the same status

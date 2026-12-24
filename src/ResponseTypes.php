@@ -130,6 +130,8 @@ namespace Waysdrop\Types;
  *   quote?: array{total: MoneyWire|null}
  * }
  * @phpstan-type CancelDeliveryResponse array{delivery: array{id: string}}
+ * Where the new pickup link went (ignore a value you don't know), and when it stops working.
+ * @phpstan-type ResendCollectionLinkResponse array{sentTo: list<'SMS'|'WHATSAPP'|'EMAIL'|string>, expiresAt: string}
  * @phpstan-type MerchantWallet array{
  *   id: string,
  *   currencyCode: string,

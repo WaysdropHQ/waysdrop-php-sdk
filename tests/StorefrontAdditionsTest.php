@@ -12,7 +12,7 @@ use Waysdrop\RecipientPhoneRequiredException;
 use Waysdrop\Tests\Support\StubServer;
 use Waysdrop\WaysdropException;
 
-/** The order list, sign-out and the error fields, against a local stub server. */
+/** The order list, sign-out, the pickup link and the error fields, against a local stub server. */
 final class StorefrontAdditionsTest extends TestCase
 {
     private const API_KEY = 'wsp_staging_' . 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -277,6 +277,30 @@ final class StorefrontAdditionsTest extends TestCase
             [1, self::CALL_ID, 'What to do about RECIPIENT_PHONE_REQUIRED.'],
             [$e->dropoffIndex, $e->correlationId, $e->nextStep],
         );
+    }
+
+    public function testResendCollectionLinkPostsWithNoBodyOrCurrency(): void
+    {
+        $sent = ['sentTo' => ['SMS', 'SOMETHING_NEW'], 'expiresAt' => '2026-12-24T12:00:00.000Z'];
+        $server = StubServer::replies([StubServer::ok($sent)]);
+        $client = new Client(self::API_KEY, $server->baseUrl, displayCurrency: 'NGN');
+        $this->assertSame($sent, $client->resendCollectionLink('d 1/2'));
+
+        [$request] = $server->requests();
+        $this->assertSame('POST', $request['method']);
+        $this->assertSame('/api/deliveries/d%201%2F2/collection-link', $request['path']);
+        $this->assertSame(['', ''], [$request['rawQuery'], $request['body']]);
+    }
+
+    public function testResendCollectionLinkTooSoon(): void
+    {
+        $server = StubServer::replies([StubServer::error(429, 'COLLECTION_LINK_LIMIT', ['retryAfterSec' => 42])]);
+        $e = self::failure(static fn () => self::client($server)->resendCollectionLink('d1'));
+        $this->assertSame([429, 'COLLECTION_LINK_LIMIT'], [$e->statusCode, $e->apiCode()]);
+        $this->assertSame(ErrorCodes::COLLECTION_LINK['COLLECTION_LINK_LIMIT'], $e->statusCode);
+        $this->assertSame(42, $e->details['retryAfterSec'] ?? null);
+        $this->assertNull($e->retryAfterSeconds);
+        $this->assertCount(1, $server->requests());
     }
 
     public function testCreateDeliveryRequestAnswersAndItsOwnCodes(): void

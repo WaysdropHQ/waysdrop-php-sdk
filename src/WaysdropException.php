@@ -64,7 +64,8 @@ class WaysdropException extends \RuntimeException
 
     /**
      * `details.nextStep`: what to do now, in English, for you and your team. Don't show it to a
-     * shopper. Always there on a refused key, a 429, `MAINTENANCE` and `SERVICE_BUSY`.
+     * shopper. Always there on a refused key, `MAINTENANCE`,
+     * `SERVICE_BUSY` and a 429 (but `COLLECTION_LINK_LIMIT`).
      */
     public readonly ?string $nextStep;
 
@@ -72,7 +73,8 @@ class WaysdropException extends \RuntimeException
      * @param array<string, mixed>|null $details
      * @param array<string, mixed>|null $quota
      * @param int|null $retryAfterSeconds From the Retry-After header, when sent. Every 429 has it but
-     *   `PRICE_OFFER_LIMIT` with `details.limit` `TOO_MANY_LIVE`; so do `SERVICE_BUSY`, `MAINTENANCE`
+     *   `PRICE_OFFER_LIMIT` with `details.limit` `TOO_MANY_LIVE` and `COLLECTION_LINK_LIMIT` (which
+     *   has `details.retryAfterSec`); so do `SERVICE_BUSY`, `MAINTENANCE`
      *   and `IDEMPOTENCY_REQUEST_IN_PROGRESS`.
      * @param string|null $correlationId The id of this call, from the body or the `X-Correlation-Id`
      *   header. Log it, and send it to Waysdrop support.

@@ -15,6 +15,7 @@ use Waysdrop\Internal\HttpSafety;
 /**
  * @phpstan-import-type AccountSummary from Types\ResponseTypes
  * @phpstan-import-type CancelDeliveryResponse from Types\ResponseTypes
+ * @phpstan-import-type ResendCollectionLinkResponse from Types\ResponseTypes
  * @phpstan-import-type CityLocation from Types\ResponseTypes
  * @phpstan-import-type ConvertCurrencyResponse from Types\ResponseTypes
  * @phpstan-import-type CountryLocation from Types\ResponseTypes
@@ -160,6 +161,24 @@ final class Client
     public function cancelDeliveryRequest(string $deliveryId): mixed
     {
         return $this->post('api/request/' . Storefront\Request::seg($deliveryId) . '/cancel', []);
+    }
+
+    /**
+     * Send the pickup contact a new link to confirm the courier's code
+     * (`POST /api/deliveries/{deliveryId}/collection-link`); the old link stops working. For your
+     * own deliveries. 1 a minute and 5 a day per pickup; each success is billed.
+     *
+     * The codes are `ErrorCodes::COLLECTION_LINK`. On `COLLECTION_NOT_READY` no courier has the
+     * delivery yet: the link is sent by itself once one takes it. On `COLLECTION_LINK_NOT_NEEDED`,
+     * `$e->reason()` is `FINISHED`, `NO_LINK_USED` or `NO_CONTACT`. On `COLLECTION_LINK_LIMIT`
+     * wait `$e->details['retryAfterSec']` seconds.
+     *
+     * @return ResendCollectionLinkResponse
+     */
+    public function resendCollectionLink(string $deliveryId): array
+    {
+        /** @var ResendCollectionLinkResponse */
+        return $this->request('POST', 'api/deliveries/' . Storefront\Request::seg($deliveryId) . '/collection-link');
     }
 
     /**
