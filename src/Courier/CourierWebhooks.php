@@ -14,7 +14,7 @@ use Waysdrop\Webhooks;
  */
 final class CourierWebhooks
 {
-    /** The nine event types. The test button on the courier website also sends `ping`. */
+    /** The ten event types, `ping` included: what the test button on the courier website sends. */
     public const EVENT_TYPES = CourierContract::EVENT_TYPES;
 
     /** The request header with the signature. In `$_SERVER` it is `HTTP_WAYSDROP_SIGNATURE`. */
@@ -28,9 +28,9 @@ final class CourierWebhooks
      * Checks that a webhook came from Waysdrop, and gives you the event.
      *
      * Then switch on `$event['type']`: `$event['data']['object']` has that event's fields. Keep a
-     * `default` branch that does nothing, and answer 2xx there too: a newer API can add types,
-     * and the test button on the courier website sends the type `ping`, which is not about a
-     * job. From a live address a `ping` has `livemode` true.
+     * `default` branch that does nothing, and answer 2xx there too: a type this version does not
+     * know still comes through. The test button on the courier website sends `ping`, which is
+     * not about a job. From a live address a `ping` has `livemode` true.
      *
      * @param mixed $rawBody A string: the bytes exactly as they arrived, not the parsed JSON, from
      *   `file_get_contents('php://input')`, `$request->getContent()` or `(string) $request->getBody()`.

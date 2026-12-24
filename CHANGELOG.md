@@ -2,7 +2,7 @@
 
 ## 2.5.0 (API 3.1.0) - unreleased
 
-- **Courier API** for courier companies, in `Waysdrop\Courier`: `CourierClient` with a courier key (`wsc_test_` / `wsc_live_`) and a method for each of the 29 operations (jobs, stops, riders, vehicles, practice). Safe retries with one idempotency key, `CourierError` with a stable `errorCode` and `nextStep`, lists you can `foreach`, photo uploads, and `CourierWebhooks::constructCourierEvent` for the nine events. Types and doc comments are made from the API contract. Example: `examples/courier/practice-job.php`.
+- **Courier API** for courier companies, in `Waysdrop\Courier`: `CourierClient` with a courier key (`wsc_test_` / `wsc_live_`) and a method for each of the 29 operations (jobs, stops, riders, vehicles, practice). Safe retries with one idempotency key, `CourierError` with a stable `errorCode` and `nextStep`, lists you can `foreach`, photo uploads, and `CourierWebhooks::constructCourierEvent` for the ten typed events, `ping` included. Types and doc comments are made from the API contract. Example: `examples/courier/practice-job.php`.
 - The package no longer ships `composer.phar`, the tests or the contract tooling.
 - **Safer existing clients** (`Client`, its `storefront`, and `OAuth\Client`):
     - Redirects are not followed: the key, secret or token would go along. A redirect is a `WaysdropException` (`OAuthException` for OAuth) with its status.

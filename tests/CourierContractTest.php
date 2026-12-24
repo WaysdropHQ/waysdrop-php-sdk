@@ -68,7 +68,7 @@ final class CourierContractTest extends TestCase
             self::assertGreaterThanOrEqual(400, $status, $code);
             self::assertNotSame('', $meaning, $code);
         }
-        self::assertCount(9, CourierWebhooks::EVENT_TYPES);
+        self::assertCount(10, CourierWebhooks::EVENT_TYPES);
         self::assertSame(array_column(self::generator()->events(), 'type'), CourierWebhooks::EVENT_TYPES);
     }
 

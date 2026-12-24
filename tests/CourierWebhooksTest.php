@@ -105,11 +105,20 @@ final class CourierWebhooksTest extends TestCase
         }
     }
 
-    public function testThePingAndATypeFromANewerApiPass(): void
+    public function testTheContractsPingIsOneOfTheTypes(): void
     {
-        $ping = '{"type":"ping","livemode":true,"data":{"object":{"object":"ping"}}}';
-        self::assertSame('ping', self::construct($ping)['type']);
-        self::assertSame('job.teleported', self::construct('{"type":"job.teleported"}')['type']);
+        $event = self::construct(self::read('fixtures/webhooks/v2/ping.json'));
+        self::assertContains('ping', CourierWebhooks::EVENT_TYPES);
+        self::assertSame('ping', $event['type']);
+        self::assertTrue($event['livemode']);
+        self::assertSame('ping', $event['data']['object']['object']);
+    }
+
+    public function testATypeThisVersionDoesNotKnowStillComesThrough(): void
+    {
+        $event = self::construct('{"type":"job.something_new","data":{"object":{"x":1}}}');
+        self::assertSame('job.something_new', $event['type']);
+        self::assertNotContains($event['type'], CourierWebhooks::EVENT_TYPES);
     }
 
     public function testParsedJsonIsRefusedWithHowToFixIt(): void

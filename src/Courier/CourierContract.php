@@ -9,7 +9,7 @@ namespace Waysdrop\Courier;
 /** Constants of the Courier API contract. Use `CourierError::CODES` and `CourierWebhooks::EVENT_TYPES`. */
 final class CourierContract
 {
-    /** The nine event types Waysdrop sends a courier company. */
+    /** The ten event types Waysdrop sends a courier company, `ping` included. */
     public const EVENT_TYPES = [
         'job.requested',
         'job.request_closed',
@@ -20,6 +20,7 @@ final class CourierContract
         'job.completed',
         'rider.updated',
         'vehicle.updated',
+        'ping',
     ];
 
     /** Every error code of the Courier API: its HTTP status, what it means and what to do. New codes can appear. */
@@ -95,9 +96,9 @@ final class CourierContract
             'todo' => 'Wait `details.retryAfterSeconds` seconds, then ask the receiver for their newest code.',
         ],
         'CODE_UNAVAILABLE' => [
-            'status' => 503,
+            'status' => 409,
             'meaning' => 'The receiver had no working code, so a new one was just sent.',
-            'todo' => 'Ask the receiver for the new code and send it.',
+            'todo' => 'Ask the receiver for the new code and send it. Don\'t send the same code again.',
         ],
         'COLLECTION_CONFIRM_REQUIRED' => [
             'status' => 409,
@@ -241,8 +242,8 @@ final class CourierContract
         ],
         'SERVICE_BUSY' => [
             'status' => 503,
-            'meaning' => 'We cannot check limits right now, so we do not take changes. Reads still work.',
-            'todo' => 'Wait `Retry-After` seconds, then send the same request with the same `Idempotency-Key`. Nothing was done.',
+            'meaning' => 'We cannot take this change right now. Reads still work.',
+            'todo' => 'Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done.',
         ],
         'STOPS_INVALID_INPUT' => [
             'status' => 400,

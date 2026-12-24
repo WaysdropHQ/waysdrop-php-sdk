@@ -636,7 +636,7 @@ namespace Waysdrop\Courier;
  * - `sender_confirms_pickup`: the sender confirms the rider's code, once the rider has arrived
  * - `receiver_pays`: the receiver pays, in a `pay_on_delivery` job, once the goods are collected. No webhook: `collect.status` on the job turns `PAID`
  * - `customer_pays`: the customer pays, in a `price_offer` job you accepted. The job is then yours, unless that rider has another running job by now
- * - `customer_misses_payment`: the customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again, as in a real job. The second time the job is cancelled (`job.request_closed`)
+ * - `customer_misses_payment`: the customer does not pay in time. The request opens again (`job.changed` with `PAYMENT_MISSED`), but the rider who accepted can't accept it again, as in a real job. The second time the job is cancelled (`job.request_closed`). When none of your other riders can take it, `job.request_closed` comes when the request ends: wait, or play `request_expires` or `another_courier_accepts`
  * - `customer_changes_address`: a drop-off the rider has not arrived at yet moves, on a job you have
  * - `customer_cancels`: the customer cancels. On a request you get `job.request_closed`; on your job `job.cancelled`, and only until the goods are collected
  * - `another_courier_accepts`: someone else takes the request. Not while the customer is paying
@@ -1305,7 +1305,7 @@ namespace Waysdrop\Courier;
  * - `id`: The job. Read it with GET /api/courier/jobs/{id}.
  * - `status`: Where the job is now. ASSIGNING: still a request. A final state comes here only with TRIP_PAY_REVIEW.
  * - `riderId`: The rider who has the job. Null for a request, or while the job rests at a sorting centre, between two riders.
- * - `changes`: What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. STATUS and STOPS of one collection can come as two events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over.
+ * - `changes`: What changed. For PAY, read the job. PAYMENT_MISSED: you accepted, the customer did not pay in time, and the request is open again. The rider who accepted can't accept it again; another rider of yours can, while the job lists them in offers. A collection sends separate STOPS and STATUS events. TRIP_PAY_REVIEW: staff decided about the pay of a failed pickup; read the job. This one can come after the job is over.
  * - `expiresAt`: Answer the request before this. Null for a job.
  * - `stops`: Every stop, in visiting order.
  * - `stops[].id`: The stop.
@@ -1332,7 +1332,7 @@ namespace Waysdrop\Courier;
  *
  * `JobChangedEvent`: `job.changed`: The state, stops or pay of your job changed, or a request got more time or opened again.
  *
- * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). One collection sends several events, with STATUS and with STOPS, in no promised order: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now.
+ * Sent when: the job or one of its stops moves to another state, stops are added or removed, the pay changes, the deadline of a request moves, or an accepted request is not paid in time and opens again, or staff decide about the pay of a failed pickup. Not for a change that has its own event (assigned, cancelled, completed). A collection sends several events, first with STOPS and then with STATUS: read the job after each. With PAYMENT_MISSED and expiresAt null, none of your riders can take the job now; job.request_closed follows when the request ends.
  *
  * @phpstan-type JobChangedEvent array{
  *   id: string,
@@ -1485,7 +1485,30 @@ namespace Waysdrop\Courier;
  *   data: array{object: VehicleUpdatedEventObject, previous?: array<string, mixed>}
  * }
  *
- * `CourierEvent`: An event. Switch on `type`, and `data.object` has that event's fields. New types can appear (and `ping` is the test button): do nothing for one you don't know.
+ * `PingEventObject`: `data.object` of a `ping` event.
+ *
+ * @phpstan-type PingEventObject array{
+ *   object: 'ping',
+ *   id: string,
+ *   message: string,
+ * }
+ *
+ * `PingEvent`: `ping`: A test event.
+ *
+ * Sent when: the owner sends a test event to an address on the courier website. `livemode` follows the address: true for a live one, false for a test one. No job changed. Answer with any 2xx.
+ *
+ * @phpstan-type PingEvent array{
+ *   id: string,
+ *   type: 'ping',
+ *   apiVersion: string,
+ *   createdAt: string,
+ *   livemode: bool,
+ *   account: array{id: string},
+ *   sequence: int,
+ *   data: array{object: PingEventObject, previous?: array<string, mixed>}
+ * }
+ *
+ * `CourierEvent`: An event. Switch on `type`, and `data.object` has that event's fields. New types can appear: do nothing for one you don't know. Do nothing for `ping` (the website's test button) either.
  *
  * Every event has:
  * - `id`: `evt_` and a UUID. The same event can come twice with the same id: skip one you have handled.
@@ -1493,7 +1516,7 @@ namespace Waysdrop\Courier;
  * - `livemode`: true for a real job, false for a practice job.
  * - `data.previous`: only the changed fields, when known.
  *
- * @phpstan-type CourierEvent JobRequestedEvent|JobRequestClosedEvent|JobAssignedEvent|JobUnassignedEvent|JobChangedEvent|JobCancelledEvent|JobCompletedEvent|RiderUpdatedEvent|VehicleUpdatedEvent
+ * @phpstan-type CourierEvent JobRequestedEvent|JobRequestClosedEvent|JobAssignedEvent|JobUnassignedEvent|JobChangedEvent|JobCancelledEvent|JobCompletedEvent|RiderUpdatedEvent|VehicleUpdatedEvent|PingEvent
  *
  * `CourierFile`: An image to upload, JPG, PNG, WebP or AVIF, up to 9 MB: its bytes as a string, an open stream (`fopen($path, 'rb')`), a PSR-7 stream, or `new \SplFileInfo($path)` for a file on this computer. A plain string is never read as a path.
  *
