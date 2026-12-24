@@ -524,7 +524,7 @@ namespace Waysdrop\Courier;
  * - `nextStopId`: The stop to work on now. Null when the job is over.
  * - `appOnly`: Null: run it here or in the app. `SORTING_ROUTE`: it goes through a sorting centre, so run it in the app; stop calls answer 409 `ON_SORTING_ROUTE`.
  * - `customerDetails`: `VISIBLE`: `customer` and package names are filled in. `NOT_INCLUDED`: this is a list; call `getJob` for them. `HIDDEN`: the job is over, so nobody gets them any more.
- * - `pay`: What your company gets, after Waysdrop's commission. It can change when stops change.
+ * - `pay`: What your company gets, after Waysdrop's commission. It can change when stops change. On a `CANCELLED` job it is the pay that was agreed, not money you got: the stop's `tripPay` says what a trip to a failed stop earned.
  * - `isReturn`: True: a buyer sends an order back to a store.
  * - `timing`: When to collect.
  * - `goods`: What is carried. Null when the job is over.
