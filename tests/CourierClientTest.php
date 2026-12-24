@@ -255,6 +255,15 @@ final class CourierClientTest extends TestCase
         }
     }
 
+    public function testAProxysErrorOnAWriteSaysToKeepTheKey(): void
+    {
+        $courier = $this->courier([['status' => 504, 'body' => '<html>']], maxRetries: 0);
+        $error = self::refused(static fn () => $courier->inviteRider(['name' => 'Tunde']));
+        self::assertSame(CourierError::UNEXPECTED_RESPONSE, $error->errorCode);
+        self::assertNotNull($error->idempotencyKey);
+        self::assertStringContainsString('may have happened', $error->nextStep);
+    }
+
     public function testValuesANewerApiSendsAreGivenAsTheyAre(): void
     {
         $job = ['object' => 'job', 'id' => self::JOB, 'status' => 'TELEPORTED', 'actions' => ['BEAM_UP'], 'extra' => ['new' => true]];

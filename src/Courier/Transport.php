@@ -400,7 +400,7 @@ final class Transport
             CourierError::REQUEST_TIMED_OUT => 'Make the call again, or give it a longer `timeout`.',
             default => 'Check `baseUrl` and any proxy in between. If they are right, try again later.',
         };
-        if ($idempotencyKey !== null && $code !== CourierError::UNEXPECTED_RESPONSE) {
+        if ($idempotencyKey !== null) {
             $nextStep .= ' The action may have happened: use the same `idempotencyKey` (it is on this error) and nothing happens twice.';
         }
         return new CourierError($code, $message, $nextStep, $operation, $statusCode, [], $correlationId, $retryAfterSeconds, $idempotencyKey);
