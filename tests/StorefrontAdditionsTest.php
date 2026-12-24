@@ -294,12 +294,11 @@ final class StorefrontAdditionsTest extends TestCase
 
     public function testResendCollectionLinkTooSoon(): void
     {
-        $server = StubServer::replies([StubServer::error(429, 'COLLECTION_LINK_LIMIT', ['retryAfterSec' => 42])]);
+        $server = StubServer::replies([StubServer::error(429, 'COLLECTION_LINK_LIMIT', [], ['Retry-After' => '42'])]);
         $e = self::failure(static fn () => self::client($server)->resendCollectionLink('d1'));
         $this->assertSame([429, 'COLLECTION_LINK_LIMIT'], [$e->statusCode, $e->apiCode()]);
         $this->assertSame(ErrorCodes::COLLECTION_LINK['COLLECTION_LINK_LIMIT'], $e->statusCode);
-        $this->assertSame(42, $e->details['retryAfterSec'] ?? null);
-        $this->assertNull($e->retryAfterSeconds);
+        $this->assertSame(42, $e->retryAfterSeconds);
         $this->assertCount(1, $server->requests());
     }
 

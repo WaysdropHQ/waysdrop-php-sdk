@@ -171,7 +171,7 @@ final class Client
      * The codes are `ErrorCodes::COLLECTION_LINK`. On `COLLECTION_NOT_READY` no courier has the
      * delivery yet: the link is sent by itself once one takes it. On `COLLECTION_LINK_NOT_NEEDED`,
      * `$e->reason()` is `FINISHED`, `NO_LINK_USED` or `NO_CONTACT`. On `COLLECTION_LINK_LIMIT`
-     * wait `$e->details['retryAfterSec']` seconds.
+     * wait `$e->retryAfterSeconds`.
      *
      * @return ResendCollectionLinkResponse
      */

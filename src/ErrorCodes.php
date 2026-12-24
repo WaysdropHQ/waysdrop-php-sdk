@@ -60,7 +60,7 @@ final class ErrorCodes
         'COLLECTION_NOT_READY' => 409,
         // `details.reason`: FINISHED, NO_LINK_USED or NO_CONTACT.
         'COLLECTION_LINK_NOT_NEEDED' => 409,
-        // 1 a minute and 5 a day per pickup: wait `details.retryAfterSec` seconds.
+        // 1 a minute and 5 a day per pickup: wait `retryAfterSeconds` of the exception.
         'COLLECTION_LINK_LIMIT' => 429,
     ];
 

@@ -142,7 +142,7 @@ To make a retry of a create safe, pass one `$idempotencyKey` per delivery and se
 
 A new delivery's answer has `engine`, `payment` (what you paid, or still have to) and `quote['total']` (the whole fee). They are absent when `externalReference` matched an older delivery.
 
-`resendCollectionLink` sends the pickup contact a new link to confirm the courier's code, when they lost it (1 a minute and 5 a day per pickup). It answers `sentTo` and `expiresAt`. Its codes are in `ErrorCodes::COLLECTION_LINK`; on `COLLECTION_LINK_LIMIT`, wait `$e->details['retryAfterSec']` seconds.
+`resendCollectionLink` sends the pickup contact a new link to confirm the courier's code, when they lost it (1 a minute and 5 a day per pickup). It answers `sentTo` and `expiresAt`. Its codes are in `ErrorCodes::COLLECTION_LINK`; on `COLLECTION_LINK_LIMIT`, wait `$e->retryAfterSeconds`.
 
 Pass query params to `listDeliveries` as keys: `status`, `search`, `page`, `limit`, `currency`.
 
