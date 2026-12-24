@@ -1,6 +1,8 @@
 # Changelog
 
-## 2.5.0 (API 3.1.0) - unreleased
+## 2.5.0 (API 3.1.0) - 2026-12-24
+
+2.4.0 was not published on its own; its changes are in 2.5.0.
 
 - **Courier API** for courier companies, in `Waysdrop\Courier`: `CourierClient` with a courier key (`wsc_test_` / `wsc_live_`) and a method for each of the 29 operations (jobs, stops, riders, vehicles, practice). Safe retries with one idempotency key, `CourierError` with a stable `errorCode` and `nextStep`, lists you can `foreach`, photo uploads, and `CourierWebhooks::constructCourierEvent` for the ten typed events, `ping` included. Types and doc comments are made from the API contract. Example: `examples/courier/practice-job.php`.
 - The package no longer ships `composer.phar`, the tests or the contract tooling.

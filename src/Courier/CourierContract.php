@@ -242,7 +242,7 @@ final class CourierContract
         ],
         'SERVICE_BUSY' => [
             'status' => 503,
-            'meaning' => 'We cannot take this change right now. Reads still work.',
+            'meaning' => 'We cannot take this call right now. Reads often still work; in maintenance nothing does.',
             'todo' => 'Wait `Retry-After` seconds, then send the same request again (with the same `Idempotency-Key`, on the calls that take one). Nothing was done.',
         ],
         'STOPS_INVALID_INPUT' => [
