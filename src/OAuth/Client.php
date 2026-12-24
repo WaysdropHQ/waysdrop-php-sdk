@@ -5,36 +5,64 @@ declare(strict_types=1);
 namespace Waysdrop\OAuth;
 
 use GuzzleHttp\Client as HttpClient;
-use GuzzleHttp\Exception\ClientException;
+use GuzzleHttp\Exception\BadResponseException;
 use GuzzleHttp\Exception\GuzzleException;
+use Psr\Http\Message\ResponseInterface;
+use Waysdrop\Internal\Hidden;
 
 final class Client
 {
-    private HttpClient $http;
+    private const TIMEOUT_SECONDS = 30;
+
+    /** @var Hidden<HttpClient> */
+    private Hidden $http;
+    /** @var Hidden<string>|null */
+    private ?Hidden $clientSecret;
     private ?array $discovery = null;
 
     public function __construct(
         private readonly string $clientId,
         private readonly string $redirectUri,
-        private readonly ?string $clientSecret = null,
+        #[\SensitiveParameter] ?string $clientSecret = null,
         private readonly ?string $issuer = null,
         ?HttpClient $http = null,
     ) {
+        $this->clientSecret = $clientSecret === null ? null : new Hidden($clientSecret);
+        // So that no error from here on can show it, also before PHP 8.2.
+        $clientSecret = null;
+        $secret = $this->clientSecret?->value() ?? '';
+        if ($secret !== '' && !self::isPlain($secret)) {
+            throw new \InvalidArgumentException('clientSecret has a space, line break or other character that can\'t be in it. Copy it again.');
+        }
         Util::validateClientId($this->clientId);
         $base = rtrim($this->issuer ?? Util::inferIssuer($this->clientId), '/');
-        $this->http = $http ?? new HttpClient(['base_uri' => $base, 'timeout' => 30]);
+        $this->http = new Hidden($http ?? new HttpClient(['base_uri' => $base, 'timeout' => self::TIMEOUT_SECONDS]));
+    }
+
+    /**
+     * What `var_dump` and `print_r` show: never the client secret.
+     *
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'clientId' => $this->clientId,
+            'redirectUri' => $this->redirectUri,
+            'issuer' => $this->issuer,
+            'clientSecret' => $this->clientSecret === null ? null : '[hidden]',
+        ];
+    }
+
+    public function __serialize(): array
+    {
+        throw new \LogicException('A Waysdrop OAuth client holds your client secret and cannot be serialised. Make a new one where you need it.');
     }
 
     /** @return array<string,mixed> */
     public function getDiscovery(): array
     {
-        if ($this->discovery !== null) {
-            return $this->discovery;
-        }
-        $res = $this->http->get('/oauth/.well-known/openid-configuration');
-        /** @var array<string,mixed> */
-        $this->discovery = json_decode((string) $res->getBody(), true, 512, JSON_THROW_ON_ERROR);
-        return $this->discovery;
+        return $this->discovery ??= $this->request('GET', '/oauth/.well-known/openid-configuration');
     }
 
     public function buildAuthorizeUrl(
@@ -54,7 +82,7 @@ final class Client
     }
 
     /** @return array<string,mixed> */
-    public function exchangeCode(string $code, ?string $codeVerifier = null): array
+    public function exchangeCode(#[\SensitiveParameter] string $code, #[\SensitiveParameter] ?string $codeVerifier = null): array
     {
         $body = [
             'grant_type' => 'authorization_code',
@@ -62,74 +90,112 @@ final class Client
             'redirect_uri' => $this->redirectUri,
             'client_id' => $this->clientId,
         ];
-        if ($this->clientSecret !== null) {
-            $body['client_secret'] = $this->clientSecret;
-        }
         if ($codeVerifier !== null) {
             $body['code_verifier'] = $codeVerifier;
         }
-        return $this->request('POST', '/oauth/token', $body);
+        return $this->request('POST', '/oauth/token', $body, signed: true);
     }
 
     /** @return array<string,mixed> */
-    public function refreshToken(string $refreshToken): array
+    public function refreshToken(#[\SensitiveParameter] string $refreshToken): array
     {
         $body = [
             'grant_type' => 'refresh_token',
             'refresh_token' => $refreshToken,
             'client_id' => $this->clientId,
         ];
-        if ($this->clientSecret !== null) {
-            $body['client_secret'] = $this->clientSecret;
-        }
-        return $this->request('POST', '/oauth/token', $body);
+        return $this->request('POST', '/oauth/token', $body, signed: true);
     }
 
-    public function revokeToken(string $token): void
+    public function revokeToken(#[\SensitiveParameter] string $token): void
     {
         $body = [
             'token' => $token,
             'client_id' => $this->clientId,
         ];
-        if ($this->clientSecret !== null) {
-            $body['client_secret'] = $this->clientSecret;
-        }
-        $this->request('POST', '/oauth/revoke', $body);
+        // A revocation may answer with nothing at all (RFC 7009).
+        $this->request('POST', '/oauth/revoke', $body, signed: true, emptyIsOk: true);
     }
 
     /** @return array<string,mixed> */
-    public function getUserInfo(string $accessToken): array
+    public function getUserInfo(#[\SensitiveParameter] string $accessToken): array
     {
+        // Guzzle repeats a header it cannot send in its error, so check here and repeat nothing.
+        if (!self::isPlain($accessToken)) {
+            throw new \InvalidArgumentException('accessToken is empty, or has a space, line break or other character that can\'t be in it.');
+        }
         return $this->request('GET', '/oauth/userinfo', null, [
             'Authorization' => 'Bearer ' . $accessToken,
         ]);
     }
 
-    /** @param array<string,string>|null $body */
-    /** @param array<string,string> $headers */
-    /** @return array<string,mixed> */
-    private function request(string $method, string $path, ?array $body = null, array $headers = []): array
+    private static function isPlain(#[\SensitiveParameter] string $value): bool
     {
-        try {
-            $options = ['headers' => array_merge(['Accept' => 'application/json'], $headers)];
-            if ($body !== null) {
-                $options['json'] = $body;
+        return preg_match('/\A[\x21-\x7E]+\z/', $value) === 1;
+    }
+
+    /**
+     * @param array<string,string>|null $body
+     * @param array<string,string> $headers
+     * @param bool $signed add the client secret here, so that it is no argument a stack trace could show
+     * @return array<string,mixed>
+     */
+    private function request(
+        string $method,
+        string $path,
+        #[\SensitiveParameter] ?array $body = null,
+        #[\SensitiveParameter] array $headers = [],
+        bool $signed = false,
+        bool $emptyIsOk = false,
+    ): array {
+        $http = $this->http->value();
+        // Followed, a redirect would carry the secret or token to another address.
+        $options = ['headers' => array_merge(['Accept' => 'application/json'], $headers), 'allow_redirects' => false];
+        if ($body !== null) {
+            if ($signed && $this->clientSecret !== null) {
+                $body['client_secret'] = $this->clientSecret->value();
             }
-            $res = $this->http->request($method, $path, $options);
-            /** @var array<string,mixed> */
-            return json_decode((string) $res->getBody(), true, 512, JSON_THROW_ON_ERROR);
-        } catch (ClientException $e) {
-            $response = $e->getResponse();
-            $status = $response?->getStatusCode() ?? 500;
-            /** @var array<string,mixed> $payload */
-            $payload = json_decode((string) ($response?->getBody() ?? ''), true) ?: [];
-            throw new OAuthException(
-                $status,
-                isset($payload['error']) ? (string) $payload['error'] : null,
-                isset($payload['error_description']) ? (string) $payload['error_description'] : null,
-            );
+            $options['json'] = $body;
+        }
+        if (!$http->getConfig('timeout')) {
+            // A client of your own with no time limit: no call may wait for ever.
+            $options['timeout'] = self::TIMEOUT_SECONDS;
+        }
+        try {
+            $res = $http->request($method, $path, $options);
+        } catch (BadResponseException $e) {
+            throw self::refusal($e->getResponse());
         } catch (GuzzleException $e) {
             throw new OAuthException(500, message: $e->getMessage());
         }
+        $status = $res->getStatusCode();
+        if ($status >= 300 && $status < 400) {
+            throw new OAuthException($status, message: "The answer is a redirect (status {$status}). It is not followed, because your credentials would go along.");
+        }
+        $text = (string) $res->getBody();
+        if ($text === '' && $emptyIsOk) {
+            return [];
+        }
+        $data = json_decode($text, true);
+        if (!is_array($data)) {
+            throw self::refusal($res);
+        }
+        /** @var array<string,mixed> $data */
+        return $data;
+    }
+
+    /** The error an answer stands for. A text that is not ours is never repeated. */
+    private static function refusal(#[\SensitiveParameter] ResponseInterface $response): OAuthException
+    {
+        $status = $response->getStatusCode();
+        $payload = json_decode((string) $response->getBody(), true);
+        if (!is_array($payload)) {
+            return new OAuthException($status, message: "The answer (status {$status}) is not from the Waysdrop API.");
+        }
+        return new OAuthException(
+            $status,
+            is_string($payload['error'] ?? null) ? $payload['error'] : null,
+            is_string($payload['error_description'] ?? null) ? $payload['error_description'] : null,
+        );
     }
 }

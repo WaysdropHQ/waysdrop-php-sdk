@@ -23,6 +23,10 @@
         }
     },
     "scripts": {
-        "test": "phpunit"
+        "test": "phpunit",
+        "contract": "@php contract/generate.php"
+    },
+    "scripts-descriptions": {
+        "contract": "Copy the API contract (composer contract -- ../waysdrop-api-spec [ref]) and make the courier types from it"
     }
 }

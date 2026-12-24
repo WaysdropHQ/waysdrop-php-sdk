@@ -56,7 +56,7 @@ final class Shoppers
      * @return StorefrontShopper
      * @throws \InvalidArgumentException when `$shopperToken` is empty (nothing is sent)
      */
-    public function me(string $storeId, string $shopperToken, array $page = []): array
+    public function me(string $storeId, #[\SensitiveParameter] string $shopperToken, array $page = []): array
     {
         $headers = Request::shopperHeaders($shopperToken, true);
         $query = Request::query(Request::pagePairs($page));

@@ -39,7 +39,7 @@ final class Webhooks
             && ($type === null || $kind === $type);
     }
 
-    public static function verifySignature(string $rawBody, ?string $signatureHeader, string $apiKey): bool
+    public static function verifySignature(string $rawBody, ?string $signatureHeader, #[\SensitiveParameter] string $apiKey): bool
     {
         if ($signatureHeader === null || $signatureHeader === '') {
             return false;
@@ -92,7 +92,7 @@ final class Webhooks
     public static function verifyWebhookV2(
         string $rawBody,
         ?string $header,
-        string|array|null $secrets,
+        #[\SensitiveParameter] string|array|null $secrets,
         int $toleranceSeconds = self::V2_DEFAULT_TOLERANCE_SECONDS,
         ?callable $now = null,
     ): void {
@@ -142,7 +142,7 @@ final class Webhooks
     public static function constructWebhookEventV2(
         string $rawBody,
         ?string $header,
-        string|array|null $secrets,
+        #[\SensitiveParameter] string|array|null $secrets,
         int $toleranceSeconds = self::V2_DEFAULT_TOLERANCE_SECONDS,
         ?callable $now = null,
     ): array {
@@ -205,7 +205,7 @@ final class Webhooks
      * @param string|array<array-key, mixed>|null $secrets
      * @return list<string>
      */
-    private static function usableSecrets(string|array|null $secrets): array
+    private static function usableSecrets(#[\SensitiveParameter] string|array|null $secrets): array
     {
         $list = is_string($secrets) ? [$secrets] : ($secrets ?? []);
         $usable = [];

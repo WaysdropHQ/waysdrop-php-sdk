@@ -2,7 +2,7 @@
 
 Official Waysdrop SDK for PHP 8.1+.
 
-Partner API (`/api/*`), webhook helpers, and **OAuth** (Sign in with Waysdrop) in namespace `Waysdrop\OAuth`.
+Partner API (`/api/*`), the [Courier API](#courier-api-run-a-courier-company) for courier companies (namespace `Waysdrop\Courier`), webhook helpers, and **OAuth** (Sign in with Waysdrop) in namespace `Waysdrop\OAuth`.
 
 ```bash
 composer require waysdrop/sdk
@@ -339,6 +339,215 @@ try {
 ## Types
 
 Response shapes are documented as PHPStan aliases in `Waysdrop\Types\ResponseTypes` and referenced on each client method.
+
+---
+
+## Courier API (run a courier company)
+
+For companies whose riders deliver on Waysdrop: get job requests, accept them, choose the rider, finish each stop. It has its own namespace, its own client and its own key. Nothing here uses the Partner API client.
+
+```php
+use Waysdrop\Courier\CourierClient;
+
+$courier = new CourierClient(getenv('WAYSDROP_COURIER_KEY'));
+
+$account = $courier->getCourierAccount();
+echo $account['company']['name'];
+```
+
+The company's owner makes the key on the courier website, under **API**. **The key decides everything:** `wsc_test_…` works with practice jobs, `wsc_live_…` with real ones. Going live means changing the key, nothing else. Keep it on your server: never put it in an app or a web page.
+
+| Setting      | Default                    | Meaning                                                                          |
+| ------------ | -------------------------- | -------------------------------------------------------------------------------- |
+| `apiKey`     | required                   | Your courier key                                                                 |
+| `baseUrl`    | `https://api.waysdrop.com` | Another address, for example your own test server                                |
+| `timeout`    | `30`                       | How long one try may take, in seconds                                            |
+| `maxRetries` | `2`                        | How often a call is sent again, when that is [safe](#retries-and-idempotency)    |
+| `http`       | Guzzle                     | Your own Guzzle client, for example for a proxy                                  |
+
+### One rule for every method
+
+A method has the name of the API's operation, and takes: **the ids in the path, then the body or the filters, then options.** So when a guide or an error says "use `getPickupCode`", that is the method. It returns the answer's `data` as an array. Your editor and PHPStan know every field and what it means.
+
+| Work     | Methods                                                                                                                |
+| -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Your key | `getCourierAccount`                                                                                                    |
+| Jobs     | `listJobRequests`, `acceptJob`, `declineJob`, `assignJob`, `listJobs`, `getJob`                                        |
+| Stops    | `startStop`, `arriveAtStop`, `getPickupCode`, `uploadProof`, `completeStop`, `failStop`                                |
+| Riders   | `listRiders`, `inviteRider`, `getRider`, `updateRider`, `removeRider`, `sendRiderLocations`                            |
+| Vehicles | `listVehicleTypes`, `uploadVehiclePhoto`, `addVehicle`, `listVehicles`, `getVehicle`, `updateVehicle`, `removeVehicle` |
+| Practice | `createPracticeJob`, `playPracticeEvent`, `listPracticeEvents`                                                         |
+
+Options are an array, the last argument of every call:
+
+| Option           | Meaning                                                                                               |
+| ---------------- | ----------------------------------------------------------------------------------------------------- |
+| `timeout`        | Seconds for one try of this call                                                                      |
+| `correlationId`  | Your own id for the call                                                                              |
+| `shouldStop`     | A function asked before each try, during it and between tries; `true` ends the call with `CallStopped` |
+| `idempotencyKey` | Writes only: your own key, see below                                                                  |
+
+With your own `http` client, `shouldStop` is asked before each try and while waiting, not during a try.
+
+### Run a practice job
+
+With a test key you can do the whole flow alone. Nobody is rung and no money moves.
+
+```php
+$jobId = $courier->createPracticeJob(['scenario' => 'simple'])['jobId'];
+
+// The request, with the riders who can take it.
+$request = $courier->getJob($jobId);
+if ($request['object'] !== 'job_request') {
+    exit('Already accepted');
+}
+$riderId = $request['offers'][0]['riderId'];
+
+$courier->acceptJob($jobId, ['riderId' => $riderId]);
+
+// Now it is a job, with addresses, and `nextStopId` to work on.
+$job = $courier->getJob($jobId);
+if ($job['object'] === 'job' && $job['nextStopId'] !== null) {
+    $courier->arriveAtStop($job['nextStopId'], ['riderId' => $riderId, 'location' => $job['practice']['standHere']]);
+}
+```
+
+[`examples/courier/practice-job.php`](examples/courier/practice-job.php) goes on to the end: the pickup code, every drop-off, and the events your system would get.
+
+### Lists
+
+A list can be read in two ways:
+
+```php
+// Every item. The next page is fetched when you get there.
+foreach ($courier->listJobs(['state' => 'PAST']) as $job) {
+    echo $job['id'], ' ', $job['status'], PHP_EOL;
+}
+
+// One page.
+['items' => $items, 'page' => $page] = $courier->listJobs(['limit' => 50])->page();
+$next = $page['nextCursor']; // null on the last page
+```
+
+Nothing is asked until you do one of these, so an error comes from the `foreach` or from `page()`.
+
+### Photos
+
+`file` can be the image's bytes, an open stream (`fopen`), a PSR-7 stream, or `new \SplFileInfo($path)`. JPG, PNG, WebP or AVIF, up to 9 MB.
+
+```php
+$proof = $courier->uploadProof([
+    'riderId' => $riderId,
+    'stopId' => $stopId,
+    'kind' => 'PHOTO',
+    'file' => new \SplFileInfo('handover.jpg'),
+]);
+$courier->completeStop($stopId, ['riderId' => $riderId, 'location' => $location, 'code' => $code, 'proofIds' => [$proof['id']]]);
+```
+
+A plain text such as `'handover.jpg'` is refused on purpose: a path that comes from someone else could read any file on your server.
+
+### Retries and idempotency
+
+Every write is sent with an `Idempotency-Key`, so Waysdrop never does it twice. The client makes one for each call and uses the same one when it tries again.
+
+| What happened                                                           | Sent again?                                                                      |
+| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| No connection, or no answer in time                                     | Yes                                                                              |
+| `429`, or `SERVICE_BUSY`                                                | Yes                                                                              |
+| `INTERNAL_ERROR`, or a `500`, `502`, `503` or `504` from a proxy        | Yes                                                                              |
+| `IDEMPOTENCY_REQUEST_IN_PROGRESS`: the first try is still being handled | Yes                                                                              |
+| Anything else                                                           | No. That includes `CODE_UNAVAILABLE`: the receiver has a new code, so ask for it |
+
+The wait is `Retry-After` (or half a second), doubled each time, at most a minute, plus a random part of a second. If `Retry-After` is over a minute, you get the error at once.
+
+To be able to repeat an action after your program restarts, make the key yourself and save it first:
+
+```php
+$idempotencyKey = bin2hex(random_bytes(16)); // save it with the action, then:
+$courier->acceptJob($jobId, ['riderId' => $riderId], ['idempotencyKey' => $idempotencyKey]);
+```
+
+A failed write has the key it used in `$e->idempotencyKey`. When a call still fails after its retries, send the same call with that key later.
+
+`sendRiderLocations` has no key: sending a position twice does no harm. Send `capturedAt`, so a late one is not taken for a new one.
+
+A call that waits for a retry holds your PHP process. Inside a web request, you may want a short `timeout` and `maxRetries: 0`, and do the retrying in a queued job. The client cannot be serialised (it holds your key), so make it inside the job.
+
+### When a call fails
+
+Every failure is a `CourierError`. Switch on `errorCode`, never on the message:
+
+```php
+use Waysdrop\Courier\CourierError;
+
+try {
+    $courier->completeStop($stopId, ['riderId' => $riderId, 'location' => $location, 'code' => $code]);
+} catch (CourierError $e) {
+    if ($e->errorCode === 'CODE_INVALID') {
+        echo 'Wrong code. Attempts left: ', $e->details['attemptsLeft'];
+    } else {
+        error_log("{$e->errorCode}: {$e->nextStep} ({$e->correlationId})");
+    }
+}
+```
+
+| Field               | Meaning                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------- |
+| `errorCode`         | The stable name. `CourierError::CODES` lists them all, with what each means           |
+| `getMessage()`      | What went wrong, for people                                                           |
+| `nextStep`          | What to do now                                                                        |
+| `statusCode`        | The HTTP status. `null` when there was no answer                                      |
+| `details`           | More for your code, such as `errors` (each wrong field), `attemptsLeft` or `reason`   |
+| `correlationId`     | The id of this call. Log it, and send it to support                                   |
+| `retryAfterSeconds` | How long to wait, when Waysdrop said so                                               |
+| `idempotencyKey`    | The key of this write, to send the same action again                                  |
+| `operation`         | The method you called                                                                 |
+
+Three codes come from the SDK itself: `CONNECTION_FAILED`, `REQUEST_TIMED_OUT` and `UNEXPECTED_RESPONSE` (something else answered, such as a proxy). A mistake in the call, such as an empty id, is an `InvalidArgumentException`, and nothing is sent. An error never contains your key.
+
+**New values can appear.** A newer API can send a state, code or event this version does not know. You get it as it is, so always have a `default`.
+
+**Money** is a text of whole minor units (`"250000"` is 2,500.00 NGN). Don't turn it into a `float`. **Times** are UTC (ISO 8601).
+
+### Courier webhooks
+
+This is plain PHP. In Laravel pass `$request->getContent()` and `$request->header('Waysdrop-Signature')`.
+
+```php
+use Waysdrop\Courier\CourierWebhooks;
+use Waysdrop\WebhookSignatureException;
+
+try {
+    $event = CourierWebhooks::constructCourierEvent(
+        file_get_contents('php://input'),
+        $_SERVER['HTTP_WAYSDROP_SIGNATURE'] ?? null,
+        [
+            getenv('WAYSDROP_WEBHOOK_SECRET') ?: null,
+            getenv('WAYSDROP_WEBHOOK_SECRET_PREVIOUS') ?: null, // only while you replace the secret
+        ],
+    );
+} catch (WebhookSignatureException $e) {
+    http_response_code(400);
+    exit;
+}
+
+// Save it by $event['id'] (the same event can come twice), answer 2xx within 10 seconds, then do the work.
+http_response_code(200);
+```
+
+`$event` is one of nine types (`CourierWebhooks::EVENT_TYPES`). Switch on `$event['type']`, and `$event['data']['object']` has that event's fields. Events carry ids and states, never customer details: read the job with `getJob` and work with that. Always pass the raw bytes, not parsed JSON. A message more than 5 minutes old is refused.
+
+The test button on the courier website sends an event with the type `ping`. It is not one of the nine and not about a job, and from a live address its `livemode` is `true`. Answer 2xx and do nothing else, as for any type you don't know:
+
+```php
+switch ($event['type']) {
+    case 'job.requested':
+        offerToRiders($event['data']['object']['id']); // your own code
+        break;
+    default: // `ping`, or a type from a newer API: nothing to do
+}
+```
 
 ---
 

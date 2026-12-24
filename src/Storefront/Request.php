@@ -108,15 +108,19 @@ final class Request
 
     /**
      * @return array<string, string> `X-Shopper-Token`, or no header when optional and null
-     * @throws \InvalidArgumentException when a required token is empty
+     * @throws \InvalidArgumentException when a required token is empty, or a token has a space or line break
      */
-    public static function shopperHeaders(?string $shopperToken, bool $required): array
+    public static function shopperHeaders(#[\SensitiveParameter] ?string $shopperToken, bool $required): array
     {
         if ($shopperToken === null && !$required) {
             return [];
         }
         if ($shopperToken === null || $shopperToken === '') {
             throw new \InvalidArgumentException('shopperToken is required: sign the shopper in first');
+        }
+        // Guzzle repeats a header it cannot send in its error, so check here and repeat nothing.
+        if (preg_match('/\A[\x21-\x7E]+\z/', $shopperToken) !== 1) {
+            throw new \InvalidArgumentException('shopperToken is empty, or has a space, line break or other character that can\'t be in it. Sign the shopper in again.');
         }
         return [self::SHOPPER_TOKEN_HEADER => $shopperToken];
     }

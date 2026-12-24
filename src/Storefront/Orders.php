@@ -29,7 +29,7 @@ final class Orders
      * @return StorefrontBagQuote
      * @throws \InvalidArgumentException when `$shopperToken` is given and empty (nothing is sent)
      */
-    public function quote(string $storeId, array $body, ?string $shopperToken = null): array
+    public function quote(string $storeId, array $body, #[\SensitiveParameter] ?string $shopperToken = null): array
     {
         $headers = Request::shopperHeaders($shopperToken, false);
         /** @var StorefrontBagQuote */
@@ -45,7 +45,7 @@ final class Orders
      * @return StorefrontOrderPlaced
      * @throws \InvalidArgumentException when the token is empty or the key is malformed (nothing is sent)
      */
-    public function create(string $storeId, array $body, string $shopperToken, string $idempotencyKey): array
+    public function create(string $storeId, array $body, #[\SensitiveParameter] string $shopperToken, string $idempotencyKey): array
     {
         $headers = Request::shopperHeaders($shopperToken, true) + Request::keyHeaders($idempotencyKey);
         /** @var StorefrontOrderPlaced */
@@ -58,7 +58,7 @@ final class Orders
      * @return StorefrontOrder
      * @throws \InvalidArgumentException when `$shopperToken` is given and empty (nothing is sent)
      */
-    public function get(string $storeId, string $orderId, ?string $shopperToken = null): array
+    public function get(string $storeId, string $orderId, #[\SensitiveParameter] ?string $shopperToken = null): array
     {
         $headers = Request::shopperHeaders($shopperToken, false);
         /** @var StorefrontOrder */
