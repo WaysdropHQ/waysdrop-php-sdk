@@ -658,7 +658,7 @@ $user = $oauth->getUserInfo($tokens['access_token']);
 
 OAuth responses are raw JSON. Failures throw `Waysdrop\OAuth\OAuthException`.
 
-See [OAuth docs](https://docs.waysdrop.com/get-started/oauth).
+See [OAuth docs](https://www.waysdrop.com/doc/get-started/oauth) (for partners: sign in with your Waysdrop account and ask for access).
 
 ---
 
