@@ -356,4 +356,17 @@ final class WebhooksV2Test extends TestCase
         $this->assertTrue(Webhooks::verifySignature(self::BODY, $sig, $key));
         $this->assertFalse(Webhooks::verifySignature(self::BODY, 't=' . self::T . ",v1=$sig", $key));
     }
+
+    public function testDeliveryMethodComesThroughKnownNullOrUnknown(): void
+    {
+        foreach (['store', null, 'drone'] as $method) {
+            $body = json_encode([
+                'id' => 'evt_m',
+                'type' => 'delivery.collected',
+                'data' => ['object' => ['object' => 'delivery', 'id' => 'd1', 'method' => $method]],
+            ], JSON_THROW_ON_ERROR);
+            $event = Webhooks::constructWebhookEventV2($body, self::sign([self::S1], self::T, $body), self::S1, 300, self::at(self::T));
+            $this->assertSame($method, $event['data']['object']['method']);
+        }
+    }
 }
