@@ -38,6 +38,8 @@ class WaysdropException extends \RuntimeException
         'TIME_WINDOW_INFEASIBLE' => 422,
         'ROUTE_UNREACHABLE' => 422,
         'CAPACITY_EXCEEDED' => 422,
+        // We don't know this `currency`. Nothing was created or charged.
+        'CURRENCY_UNAVAILABLE' => 422,
         'PRICING_UNAVAILABLE' => 422,
         'PACKAGE_TOO_HEAVY_FOR_TYPE' => 422,
         'PACKAGE_TYPE_VEHICLE_NOT_ALLOWED' => 422,
@@ -45,6 +47,8 @@ class WaysdropException extends \RuntimeException
         'NO_EQUIPPED_COURIERS' => 422,
         'POD_UNAVAILABLE' => 422,
         'PAYMENT_METHOD_UNAVAILABLE' => 422,
+        // No payment page for this amount or country. Nothing was created or charged.
+        'PAYMENT_UNAVAILABLE' => 422,
         'RECIPIENT_PHONE_REQUIRED' => 422,
         'MAPS_UPSTREAM_UNAVAILABLE' => 503,
     ];
@@ -53,7 +57,7 @@ class WaysdropException extends \RuntimeException
     public const DROP_CODE_UNREACHABLE = 'DROP_CODE_UNREACHABLE';
 
     /**
-     * `details.errors`: what is wrong with a `VALIDATION_FAILED` request, one entry per problem.
+     * What is wrong with a `VALIDATION_FAILED` request, one entry per problem.
      * `field` is the path from the top of the body, query or URL (`items.0.quantity`). Empty on
      * any other error, and when no single field is to blame (a body that is not JSON): the message
      * says what is.

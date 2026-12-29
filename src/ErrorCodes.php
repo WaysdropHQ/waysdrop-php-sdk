@@ -14,7 +14,9 @@ final class ErrorCodes
     /**
      * What any `/api/*` call can return: the request can't be read, the key is refused, a limit
      * is reached, or Waysdrop is busy. `$e->nextStep` says what to do about a refused key, a
-     * limit, `MAINTENANCE` and `SERVICE_BUSY`.
+     * limit, `MAINTENANCE` and `SERVICE_BUSY`. On `$client->webhooks` a refused key has the
+     * general code `UNAUTHENTICATED` or `FORBIDDEN` instead, with these codes in `$e->reason()`:
+     * see `WEBHOOK`.
      */
     public const COMMON = [
         // A field is wrong: see `$e->errors`.
@@ -29,6 +31,9 @@ final class ErrorCodes
         'API_BILLING_UNPAID' => 402,
         'API_KEY_INACTIVE' => 403,
         'API_KEY_EXPIRED' => 403,
+        // Waysdrop suspended a store of this account: contact support. The same key works again
+        // afterwards.
+        'API_KEY_STORE_SUSPENDED' => 403,
         'API_KEY_ORIGIN_NOT_ALLOWED' => 403,
         // 401 on a route that takes no public key at all.
         'API_KEY_PUBLIC_NOT_ALLOWED' => 403,
@@ -51,6 +56,63 @@ final class ErrorCodes
     public const DELIVERY_REQUEST = [
         'PAYMENT_METHOD_NOT_SUPPORTED' => 422,
         'DELIVERY_TYPE_NOT_SUPPORTED' => 422,
+    ];
+
+    /** The codes of `Client::createPaymentCheckout()`. */
+    public const PAYMENT = [
+        // No payment page for this amount or country. Nothing was charged.
+        'PAYMENT_UNAVAILABLE' => 422,
+        // Too much for one payment: `$e->details['maximum']['charge']` is the most the payer can
+        // pay now. `maximum` has `usd`, `credit` and `charge`, each `['minor' => text, 'currency' => ...]`.
+        'TOP_UP_OVER_MAXIMUM' => 422,
+    ];
+
+    /** The codes of `Client::cancelDeliveryRequest()`. */
+    public const CANCEL_DELIVERY = [
+        // The courier has collected it, or it has ended.
+        'DELIVERY_NOT_CANCELLABLE' => 409,
+    ];
+
+    /**
+     * `$e->apiCode()` values of `$client->webhooks`. The general ones come first. For a refused
+     * key or a limit `$e->reason()` says exactly what is wrong, with a code of `COMMON` such as
+     * `API_KEY_EXPIRED`.
+     */
+    public const WEBHOOK = [
+        // An id is not a UUID, or the body can't be read.
+        'BAD_REQUEST' => 400,
+        'INVALID_CURSOR' => 400,
+        // A field is wrong: see `$e->errors`.
+        'VALIDATION_FAILED' => 400,
+        // The key is missing, wrong or a public one: see `$e->reason()`.
+        'UNAUTHENTICATED' => 401,
+        // Unpaid API usage: top up your merchant wallet.
+        'HTTP_402' => 402,
+        // The key can't be used now: see `$e->reason()`.
+        'FORBIDDEN' => 403,
+        'RATE_LIMITED' => 429,
+        'INTERNAL_ERROR' => 500,
+        'SERVICE_UNAVAILABLE' => 503,
+        'WEBHOOK_DELIVERY_NOT_FOUND' => 404,
+        'WEBHOOK_ENDPOINT_NOT_FOUND' => 404,
+        // It is being sent right now: look at it again in a moment.
+        'WEBHOOK_DELIVERY_IN_FLIGHT' => 409,
+        // Switch the endpoint on first: `updateEndpoint($id, ['status' => 'enabled'])`.
+        'WEBHOOK_ENDPOINT_DISABLED' => 409,
+        // You have `$e->details['max']` endpoints: delete one first.
+        'WEBHOOK_ENDPOINT_LIMIT' => 409,
+        // Only an endpoint that is `legacy` already can be sent `'format' => 'legacy'`.
+        'WEBHOOK_FORMAT_LEGACY_ONLY' => 409,
+        // A `legacy` endpoint is always sent every event. Move it to `v2` to choose.
+        'WEBHOOK_LEGACY_EVENTS_FIXED' => 409,
+        // `$e->details['types']` names the ones Waysdrop doesn't know.
+        'WEBHOOK_EVENT_TYPE_UNKNOWN' => 422,
+        // `from` must be before `to`, at most 7 days before it and 28 days ago.
+        'WEBHOOK_REPLAY_RANGE_INVALID' => 422,
+        // Waysdrop can't send to this address: `$e->reason()` says why, such as `NOT_HTTPS`.
+        'WEBHOOK_URL_INVALID' => 422,
+        // 5 pings a minute per endpoint.
+        'WEBHOOK_PING_RATE_LIMITED' => 429,
     ];
 
     /** The codes of `Client::resendCollectionLink()`. */

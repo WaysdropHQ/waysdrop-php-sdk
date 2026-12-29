@@ -495,9 +495,9 @@ final class MultiStopTest extends TestCase
         return $rows;
     }
 
-    public function testTheCodeTableHas31Entries(): void
+    public function testTheCodeTableHas34Entries(): void
     {
-        $this->assertCount(32, WaysdropException::MULTI_STOP_ERROR_STATUS);
+        $this->assertCount(34, WaysdropException::MULTI_STOP_ERROR_STATUS);
     }
 
     #[DataProvider('codes')]

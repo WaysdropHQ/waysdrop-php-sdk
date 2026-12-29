@@ -139,7 +139,7 @@ final class StorefrontAdditionsTest extends TestCase
 
     public function testEveryCommonCodeArrivesWithItsNextStepAndCorrelationId(): void
     {
-        $this->assertCount(21, ErrorCodes::COMMON);
+        $this->assertCount(22, ErrorCodes::COMMON);
         $replies = [];
         foreach (ErrorCodes::COMMON as $code => $status) {
             $replies[] = StubServer::error($status, $code);
