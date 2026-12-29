@@ -158,7 +158,7 @@ $client->createOrUpdatePackage([
 - **A wrong file is refused before anything is sent**, with an `\InvalidArgumentException` that says why. The API checks again, and answers with status 400, 413 or 415.
 - **`urls` has one entry per image, in your order.** One that could not be saved is `['error' => 'UPLOAD_FAILED']`: send that one again.
 - **Photos are private.** An address opens for 15 to 30 minutes, so don't save it to show later.
-- Each upload is one billed call, however many images it has. Seven large photos can take longer than 30 seconds to send: give the client a longer time limit, with your own Guzzle client.
+- Each upload is one billed call, however many images it has. Seven large photos can take longer than the client's 30 seconds to send. For longer, pass your own Guzzle client as `$http`, and set its `base_uri`, its `timeout` and the `api-key` header yourself: the SDK adds no key to a client of yours.
 
 ### Deliveries
 
