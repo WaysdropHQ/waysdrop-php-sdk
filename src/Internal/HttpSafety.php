@@ -63,8 +63,12 @@ final class HttpSafety
             $request = $request->withoutHeader($header);
         }
         $request = $request->withUri($request->getUri()->withUserInfo(''), true);
-        // The shopper's sign-in routes carry a one-time code and who is signing in.
-        if (str_contains($request->getUri()->getPath(), '/shoppers/')) {
+        // The shopper's sign-in routes carry a one-time code and who is signing in. An upload
+        // carries photos, up to 63 MB of them: an error tracker must not keep those.
+        if (
+            str_contains($request->getUri()->getPath(), '/shoppers/')
+            || str_starts_with(strtolower($request->getHeaderLine('Content-Type')), 'multipart/')
+        ) {
             $request = $request->withBody(Utils::streamFor(''));
         }
         $context = $error->getHandlerContext();

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Waysdrop\Tests;
 
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\PumpStream;
 use GuzzleHttp\Psr7\Utils;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -194,5 +195,17 @@ final class UploadImagesTest extends TestCase
         }
 
         $this->assertSame([[413, null], [415, 'UPLOAD_HEIC_UNSUPPORTED']], $seen);
+    }
+
+    /** An error tracker keeps the request of a network error: the photos must not be in it. */
+    public function testANetworkErrorCarriesNoPhoto(): void
+    {
+        try {
+            (new Client(self::API_KEY, 'http://127.0.0.1:1'))->uploadImages([self::JPG]);
+            self::fail('expected a ConnectException');
+        } catch (ConnectException $e) {
+            $this->assertStringEndsWith('/file/bulk-upload', $e->getRequest()->getUri()->getPath());
+            $this->assertSame('', (string) $e->getRequest()->getBody());
+        }
     }
 }
