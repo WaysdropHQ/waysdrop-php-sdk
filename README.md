@@ -67,15 +67,18 @@ try {
 }
 ```
 
-`apiCode()` is `details.code` (`WaysdropException::MULTI_STOP_ERROR_STATUS` lists the multi-stop codes with their status), `field()` and `reason()` are `details.field` and `details.reason`, and `retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `statusCode`.
+`apiCode()` is `details.code` (`WaysdropException::MULTI_STOP_ERROR_STATUS` lists the codes of creating a delivery with their status), `field()` and `reason()` are `details.field` and `details.reason`, and `retryAfterSeconds` comes from `Retry-After`. New codes can appear: fall back on `statusCode`.
 
-`ErrorCodes::COMMON` has the codes any `/api/*` call can return, and `ErrorCodes::STOREFRONT` those of the Storefront API. `PRICING_UNAVAILABLE` is 422 on a delivery or a return quote (sending it again does not help) and 503 on the rest of the Storefront (try again in a moment).
+`ErrorCodes::COMMON` has the codes any `/api/*` call can return, `ErrorCodes::STOREFRONT` those of the Storefront API, `ErrorCodes::PAYMENT` those of `createPaymentCheckout`, `ErrorCodes::DELIVERY_REQUEST` those only `createDeliveryRequest` returns, `ErrorCodes::CANCEL_DELIVERY` and `ErrorCodes::COLLECTION_LINK` those of cancelling and of the collection link, and `ErrorCodes::WEBHOOK` those of `$client->webhooks`. `PRICING_UNAVAILABLE` is 422 on a delivery or a return quote (sending it again does not help) and 503 on the rest of the Storefront (try again in a moment).
 
 | Status | `apiCode()` | What to do |
 | ------ | ----------- | ---------- |
 | 400 | `VALIDATION_FAILED` | Fix the fields in `$e->errors` (`field`, `message`). It is empty when no single field is wrong, such as a body that is not JSON: read `$e->getMessage()`. |
 | 401, 403 | `API_KEY_...`, `SECRET_KEY_IN_BROWSER` | The key is missing, wrong, expired, switched off or not allowed here. `$e->nextStep` says what to do. |
 | 402 | `API_BILLING_UNPAID` | Top up your merchant wallet. |
+| 403 | `API_KEY_STORE_SUSPENDED` | Waysdrop suspended a store of your account. Contact support. The same key works again when the suspension ends. |
+| 409 | `IDEMPOTENCY_KEY_REUSED` | This key was used with another body. Nothing was done. To retry, send the first body again; for something new, use a new key. |
+| 422 | `PAYMENT_UNAVAILABLE` | We can't open a payment page for this amount or country. Nothing was created or charged. |
 | 413, 415 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE` | Change the request. Sending it again does not help. |
 | 429 | `RATE_LIMITED`, `QUOTA_EXCEEDED`, and the Storefront's limits | Wait `$e->retryAfterSeconds`. Only a `PRICE_OFFER_LIMIT` with `$e->details['limit']` `TOO_MANY_LIVE` has none: an open offer must be answered or withdrawn first. |
 | 503 | `MAINTENANCE` | Nothing was done. Send it again after `$e->retryAfterSeconds`, with the same idempotency key. |
@@ -128,6 +131,35 @@ $pricing = $client->getPricing([
 | `deletePackage(string $packageId)`                      | `DELETE /api/package/:id` |
 | `listPackages(?string $currency)`                       | `GET /api/packages`       |
 
+#### Photos of a package
+
+| SDK method                   | HTTP                                  | PHPStan return         |
+| ---------------------------- | ------------------------------------- | ---------------------- |
+| `uploadImages(array $files)` | `POST /file/bulk-upload?use=delivery` | `UploadImagesResponse` |
+
+Upload the photo first, then save its address on the package:
+
+```php
+$image = $client->uploadImages([new \SplFileInfo('shoes.jpg')])['urls'][0];
+if (!is_string($image)) {
+    throw new \RuntimeException('The photo was not saved. Send it again.');
+}
+
+$client->createOrUpdatePackage([
+    'name' => 'Shoes',
+    'quantity' => 1,
+    'weight' => ['value' => '1.2', 'unit' => 'kg'],
+    'image' => $image, // within 24 hours of the upload
+]);
+```
+
+- **What you can send:** 1 to 7 images of up to 9 MB each, as JPG, PNG, WebP, GIF or AVIF. An image is its bytes, an open stream (`fopen`), a PSR-7 stream, or `new \SplFileInfo($path)`. A plain text such as `'shoes.jpg'` is refused: a path that comes from someone else could read any file on your server.
+- **iPhone photos** are often HEIC files, which are not accepted. Turn them into a JPG or PNG first.
+- **A wrong file is refused before anything is sent**, with an `\InvalidArgumentException` that says why. The API checks again, and answers with status 400, 413 or 415.
+- **`urls` has one entry per image, in your order.** One that could not be saved is `['error' => 'UPLOAD_FAILED']`: send that one again.
+- **Photos are private.** An address opens for 15 to 30 minutes, so don't save it to show later.
+- Each upload is one billed call, however many images it has. Seven large photos can take longer than the client's 30 seconds to send. For longer, pass your own Guzzle client as `$http`, and set its `base_uri`, its `timeout` and the `api-key` header yourself: the SDK adds no key to a client of yours.
+
 ### Deliveries
 
 | Method                                                  | HTTP                           |
@@ -138,7 +170,7 @@ $pricing = $client->getPricing([
 | `listDeliveries(array $params = [])`                    | `GET /api/deliveries`          |
 | `getDelivery(string $deliveryId, ?string $currency)`    | `GET /api/deliveries/:id`      |
 
-To make a retry of a create safe, pass one `$idempotencyKey` per delivery and send the same key on every retry: a repeat returns the first delivery and charges nothing again.
+**Retry without a second delivery.** Pass an `$idempotencyKey`: a text of your own that names this one delivery. Use a new one for each delivery, and the same one, with the same body, on every retry. You then get the first delivery back and pay once. The same key with another body is a 409 `IDEMPOTENCY_KEY_REUSED`: nothing is created or charged. Without a key, every call creates a delivery.
 
 A new delivery's answer has `engine`, `payment` (what you paid, or still have to) and `quote['total']` (the whole fee). They are absent when `externalReference` matched an older delivery.
 
@@ -191,7 +223,7 @@ $quote = $client->quoteMultiStopDelivery([
 // $quote['total'] is ['amountMinor' => '750000', 'currency' => 'NGN']: integer minor units.
 echo Money::parseMinorUnits($quote['total']); // "750000" (a string: PHP ints overflow)
 
-// 3. Book it within 15 minutes. One idempotency key per booking; reuse it on every retry.
+// 3. Book it within 15 minutes. One idempotency key per booking: send the same key and the same body on every retry.
 $idempotencyKey = bin2hex(random_bytes(16)); // any key matching ^[A-Za-z0-9_.:-]{1,255}$
 try {
     $booked = $client->createMultiStopDelivery(
@@ -212,6 +244,7 @@ try {
 }
 ```
 
+- **Idempotency key:** the same key with another body is a 409 `IDEMPOTENCY_KEY_REUSED`, and nothing is booked. Use a new key for a new booking.
 - **Either/or:** send `quoteId` (the price you were quoted) **or** `pickups` and `dropoffs` (priced now). Arrays are sent as given: the PHPStan shapes (`CreateMultiStopDelivery`, `DeliveryStopsRequest`, ...) describe a stop option beside a `quoteId`, `callbackUrl` with `WALLET`, and a `SCHEDULED` time without a `slot` as invalid, and the server answers 400 for them. The only checks in the SDK are the idempotency key (`\InvalidArgumentException`) and the `Money` helpers.
 - **Delivery codes:** each drop-off completes with its recipient's code, so each needs `recipient.phone` (or `address.contactPhone`). `requireDeliveryProofCode: false` turns codes off, except when any drop-off has `payOnDelivery`. Otherwise the create is a 422 `RecipientPhoneRequiredException`. The quote checks only pay-on-delivery drops, because the code setting comes with the create.
 - **One courier:** drop-offs with a different `fleetTypeId`, timing or `courier` are 400 `STOPS_INVALID_INPUT` (`reason()`: `VEHICLES_DIFFER`, `TIMING` or `COURIERS_DIFFER`). Book them as separate deliveries.
@@ -249,6 +282,8 @@ try {
 | `returns->get($storeId, $orderId, string $shopperToken)`                 | `GET .../orders/{orderId}/return`       | `StorefrontReturn`              |
 | `returns->quote($storeId, $orderId, array $body, string $shopperToken)`  | `POST .../orders/{orderId}/return/quote` | `StorefrontReturnQuote`        |
 | `returns->book($storeId, $orderId, array $body, string $shopperToken, string $idempotencyKey)` | `POST .../orders/{orderId}/return` | `StorefrontReturn` |
+
+A product's `condition` is `NEW`, `USED`, or `null` when the store has not said. In `catalogue->syncProducts`, leave it out to keep it, or send `null` to clear it.
 
 A store that is suspended, inactive or switched off answers `403 STORE_NOT_TRADING` (`WaysdropException::isCode($e, 'STORE_NOT_TRADING')`). These calls still work: `catalogue->listStores`, `shoppers->me`, `shoppers->signOut`, `orders->get`, `orders->list`, `returns`, and reading price offers.
 
@@ -355,6 +390,20 @@ foreach ($sf->stock->list($storeId, $branchId)['items'] as $row) {
 
 Include `externalReference` in checkout / delivery bodies for idempotent reconciliation.
 
+```php
+$checkout = $client->createPaymentCheckout([
+    'amount' => 10000,
+    'customerEmail' => 'shopper@example.com',
+    'externalReference' => 'order-123',
+], 'NGN');
+// Send the payer to $checkout['checkout_url'].
+// $checkout['credit']: what your wallet gets, for example ['minor' => '1000000', 'currency' => 'NGN'] (NGN 10,000.00).
+```
+
+Leave `callbackUrl` out: only Waysdrop's own pages are accepted there. After paying, the payer sees Waysdrop's own "paid" page.
+
+Two errors to expect, both 422, and nothing was charged: `PAYMENT_UNAVAILABLE` (we can't open a payment page for this amount or country) and `TOP_UP_OVER_MAXIMUM` (too much for one payment: `$e->details['maximum']` has the most you can ask for).
+
 ### FX
 
 | Method                                                     | HTTP                     |
@@ -380,6 +429,71 @@ $envelope = Webhooks::parseWebhook($rawBody);
 // $envelope['event'], $envelope['data']
 ```
 
+### Set up webhooks
+
+A webhook is a message Waysdrop sends to your server when something happens, such as a delivery being collected. An **endpoint** is the address of yours it goes to. Set them up here, with `$client->webhooks`, or in the dashboard. (The `Waysdrop\Webhooks` helpers on this page check the signature of what you receive.) Secret key only; none of these calls is billed.
+
+| SDK method                                                  | HTTP                                             | Returns                  |
+| ----------------------------------------------------------- | ------------------------------------------------ | ------------------------ |
+| `webhooks->listEventTypes()`                                | `GET /v2/webhooks/event-types`                   | `WebhookEventCatalogue`  |
+| `webhooks->createEndpoint(array $body)`                     | `POST /v2/webhooks/endpoints`                    | `WebhookEndpointCreated` |
+| `webhooks->listEndpoints()`                                 | `GET /v2/webhooks/endpoints`                     | `WebhookEndpointList`    |
+| `webhooks->getEndpoint($endpointId)`                        | `GET /v2/webhooks/endpoints/{id}`                | `WebhookEndpoint`        |
+| `webhooks->updateEndpoint($endpointId, array $body)`        | `PATCH /v2/webhooks/endpoints/{id}`              | `WebhookEndpointUpdated` |
+| `webhooks->deleteEndpoint($endpointId)`                     | `DELETE /v2/webhooks/endpoints/{id}`             | `WebhookEndpointDeleted` |
+| `webhooks->rotateSecret($endpointId, ?int $expiresInSeconds = null)` | `POST /v2/webhooks/endpoints/{id}/secret/rotate` | `WebhookSecretRotated` |
+| `webhooks->ping($endpointId)`                               | `POST /v2/webhooks/endpoints/{id}/ping`          | `WebhookPingSent`        |
+| `webhooks->listDeliveries($endpointId, array $params = [])` | `GET /v2/webhooks/endpoints/{id}/deliveries`     | `WebhookDeliveryPage`    |
+| `webhooks->replay($endpointId, array $body)`                | `POST /v2/webhooks/endpoints/{id}/replay`        | `WebhookReplayQueued`    |
+| `webhooks->getDelivery($deliveryId)`                        | `GET /v2/webhooks/deliveries/{id}`               | `WebhookDeliveryDetail`  |
+| `webhooks->resendDelivery($deliveryId)`                     | `POST /v2/webhooks/deliveries/{id}/resend`       | `WebhookDelivery`        |
+
+```php
+// 1. Add your address. Save the secret now: it is never shown again. Don't log the answer.
+['endpoint' => $endpoint, 'secret' => $secret] = $client->webhooks->createEndpoint([
+    'url' => 'https://shop.example/webhooks/waysdrop',
+    'enabledEvents' => ['delivery.collected', 'delivery.delivered'], // or ['*'] for everything
+    'description' => 'Order updates',
+]);
+saveSecret($secret); // your own function
+
+// 2. Send a test event, and see how it went.
+$deliveryId = $client->webhooks->ping($endpoint['id'])['deliveryId'];
+$delivery = $client->webhooks->getDelivery($deliveryId);
+echo $delivery['status'], ' ', $delivery['responseStatus'], ' ', $delivery['errorCode']; // "pending" for the first moments
+```
+
+`createEndpoint` is not safe to repeat: every call makes an endpoint. When an answer got lost, look in `listEndpoints` first. An account can have 16.
+
+**Your server was down?** Send the events of that time again, up to 28 days back and 7 days per call:
+
+```php
+$to = new \DateTimeImmutable();
+$from = $to->modify('-1 day');
+while ($from !== null) {
+    $from = $client->webhooks->replay($endpoint['id'], ['from' => $from, 'to' => $to, 'scope' => 'undelivered'])['nextFrom']; // not null: there is more
+}
+```
+
+`scope: undelivered` sends only what your address never accepted. Your server can still get an event twice: skip an `event.id` you already handled.
+
+**An endpoint can switch itself off:** when your address answers 410, or accepts nothing for 3 days. `disabledReason` says why. Switch it on with `updateEndpoint($id, ['status' => 'enabled'])`, then replay what you missed.
+
+**Errors.** `ErrorCodes::WEBHOOK` lists them. When the key is refused, `apiCode()` is a general `UNAUTHENTICATED` or `FORBIDDEN`, and `reason()` has the exact one, such as `API_KEY_EXPIRED`:
+
+```php
+use Waysdrop\WaysdropException;
+
+try {
+    $client->webhooks->createEndpoint(['url' => 'http://shop.example/hook', 'enabledEvents' => ['*']]);
+} catch (WaysdropException $e) {
+    if (!WaysdropException::isCode($e, 'WEBHOOK_URL_INVALID')) {
+        throw $e;
+    }
+    echo $e->reason(); // "NOT_HTTPS"
+}
+```
+
 ### Webhooks v2 (`Waysdrop-Signature`)
 
 v2 deliveries are signed per endpoint: the header is `t=<unix seconds>,v1=<hex>[,v1=<hex>]`, where `v1` is the lowercase hex HMAC-SHA256 (key: the whole `whsec_...` secret string, prefix included) of `"<t>.<raw body>"`. Verify the **raw** request body (the exact bytes received), never a re-encoded one.
@@ -403,7 +517,7 @@ try {
 ```
 
 - `Webhooks::verifyWebhookV2($rawBody, $header, $secrets, $toleranceSeconds = 300, $now = null)` only verifies; `constructWebhookEventV2` verifies, then decodes the body (`INVALID_JSON` when it is signed but not a UTF-8 JSON object or list).
-- `$secrets` is one secret, a list, or `null`. Pass every live secret during a rotation (current and previous): the header carries one `v1` per active secret, and every secret is compared with every `v1` in constant time (`hash_equals`). Empty or unset secrets are skipped (none left is `NO_SECRETS`).
+- `$secrets` is one secret, a list, or `null`. Pass every live secret during a rotation (`$client->webhooks->rotateSecret` makes one; current and previous): the header carries one `v1` per active secret, and every secret is compared with every `v1` in constant time (`hash_equals`). Empty or unset secrets are skipped (none left is `NO_SECRETS`).
 - The timestamp must be within `$toleranceSeconds` (default 300, both past and future). `$now` returns unix **seconds**, for tests. A bad option throws `InvalidArgumentException`, never passes.
 - The exception message never contains the body, the header, a signature or a secret. Do not log them either. `WebhookSignatureException::is($e, $reason = null)` checks the type and optionally the reason.
 - `Webhooks::verifySignature` (the v1 API-key webhooks) is unchanged.

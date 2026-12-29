@@ -86,7 +86,8 @@ namespace Waysdrop\Types;
  *   needsChoices: bool,
  *   takesPriceOffers: bool,
  *   weightGrams: int,
- *   updatedAt: string
+ *   updatedAt: string,
+ *   condition?: 'NEW'|'USED'|string|null
  * }
  * @phpstan-type ListStorefrontProductsParams array{
  *   limit?: int,
@@ -156,7 +157,8 @@ namespace Waysdrop\Types;
  *   attributes?: list<StorefrontAttribute>,
  *   options?: list<StorefrontProductOption>,
  *   variants?: list<StorefrontSyncVariant>,
- *   status?: 'PUBLISHED'|'UNPUBLISHED'
+ *   status?: 'PUBLISHED'|'UNPUBLISHED',
+ *   condition?: 'NEW'|'USED'|null
  * }
  * @phpstan-type StorefrontProductSyncRequest array{branchId?: string, products: list<StorefrontSyncProduct>}
  * @phpstan-type StorefrontSyncRowErrorCode 'FIELDS_REQUIRED'|'PRICE_REQUIRED'|'PRICE_TOO_PRECISE'|'CURRENCY_MISMATCH'|'ATTRIBUTES_INVALID'|'OPTIONS_AND_VARIANTS'|'OPTION_TYPES_CHANGED'|'VARIANT_OPTIONS'|'VARIANT_SKU_REPEATED'|'VARIANT_IMAGE'|'IMAGE_HOST_NOT_ALLOWED'|'IMAGE_REFUSED'|'SKU_OF_DELETED_PRODUCT'|'DUPLICATE_ROW'|'TRY_AGAIN'|'REFUSED'|string

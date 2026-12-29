@@ -7,7 +7,7 @@ namespace Waysdrop\Types;
 /**
  * Partner API response shapes for static analysis and IDE autocomplete.
  *
- * @phpstan-type DisplayMoney array{usd: float, local?: array{currency: string, amount: float, symbol?: string}}
+ * @phpstan-type DisplayMoney array{usd: float, local?: array{currency: string, amount: float, symbol?: string, isStale?: bool, fromSnapshot?: bool}}
  * @phpstan-type DistanceInfo array{distanceKm: float, etaSeconds: float}
  * @phpstan-type GeoLocation array{
  *   id?: string,
@@ -144,8 +144,13 @@ namespace Waysdrop\Types;
  *   charge_currency: string,
  *   charge_amount: float,
  *   authorization_url?: string,
- *   checkout_url?: string
+ *   checkout_url?: string,
+ *   credit?: MinorAmount|null
  * }
+ * Money as whole minor units in a text. Not `MoneyWire`, whose field is `amountMinor`.
+ * @phpstan-type MinorAmount array{minor: string, currency: string}
+ * One entry per image, in the order sent: its address, or why it was not saved.
+ * @phpstan-type UploadImagesResponse array{urls: list<string|array{error: string}>}
  * @phpstan-type StoreProfile array{id: string, name: string, tag: string}
  * @phpstan-type AccountSummary array{
  *   userId: string,
@@ -229,6 +234,7 @@ namespace Waysdrop\Types;
  * }&DeliveryTiming
  * @phpstan-type CreateFromQuote array{quoteId: string}
  * @phpstan-type CreateFromStops DeliveryStopsRequest
+ * Leave `callbackUrl` out. Only pages of Waysdrop itself are accepted (400 otherwise).
  * @phpstan-type MultiStopPaymentInput array{payment: array{method: 'WALLET', walletCurrency?: string}}|array{payment: array{method: 'CHECKOUT'}, callbackUrl?: string}
  * @phpstan-type MultiStopCreateOptions array{
  *   externalReference?: string,

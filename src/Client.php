@@ -35,6 +35,7 @@ use Waysdrop\Internal\HttpSafety;
  * @phpstan-import-type CreateMultiStopDelivery from Types\ResponseTypes
  * @phpstan-import-type MultiStopQuote from Types\ResponseTypes
  * @phpstan-import-type MultiStopDeliveryResult from Types\ResponseTypes
+ * @phpstan-import-type UploadImagesResponse from Types\ResponseTypes
  */
 final class Client
 {
@@ -45,6 +46,12 @@ final class Client
      * Its routes never take the client's display currency: pass `currency` where a call has it.
      */
     public readonly Storefront\Storefront $storefront;
+
+    /**
+     * Webhook setup (`/v2/webhooks`): where Waysdrop sends events. Secret key only. Its routes
+     * never take the client's display currency. `Waysdrop\Webhooks` checks what you receive.
+     */
+    public readonly WebhookEndpoints\WebhookEndpoints $webhooks;
 
     /** @var Hidden<HttpClient> a client of your own can carry the key in its settings */
     private Hidden $http;
@@ -74,6 +81,7 @@ final class Client
             ]),
         ]));
         $this->storefront = new Storefront\Storefront($this->storefrontSend(...));
+        $this->webhooks = new WebhookEndpoints\WebhookEndpoints($this->storefrontSend(...));
     }
 
     /**
@@ -135,9 +143,11 @@ final class Client
 
     /**
      * Create a delivery (`POST /api/request`). `$idempotencyKey` (optional,
-     * `^[A-Za-z0-9_.:-]{1,255}$`, checked before any request) makes a retry safe: use one per
-     * delivery and send the same one on every retry. A repeat returns the first delivery and
-     * charges nothing again; without a key every call creates one.
+     * `^[A-Za-z0-9_.:-]{1,255}$`, checked before any request) makes a retry safe: use a new key
+     * for each delivery, and the same key with the same body on every retry of it. You then get
+     * the first delivery back and are charged once. The same key with another body is a 409
+     * `IDEMPOTENCY_KEY_REUSED`: nothing is created or charged. Without a key, every call creates
+     * a delivery.
      *
      * A new delivery's answer has `engine`, `payment` (your part) and `quote` (the whole fee);
      * they are absent when `externalReference` matched an older delivery. Only this call answers
@@ -195,6 +205,24 @@ final class Client
     public function deletePackage(string $packageId): void
     {
         $this->request('DELETE', 'api/package/' . Storefront\Request::seg($packageId));
+    }
+
+    /**
+     * Upload photos of packages (`POST /file/bulk-upload`): 1 to 7 images of up to 9 MB each, as
+     * JPG, PNG, WebP, GIF or AVIF. An image is its bytes, an open stream (`fopen`), a PSR-7
+     * stream or `new \SplFileInfo($path)`. `urls` has one entry per image, in your order; one
+     * that could not be saved is `['error' => 'UPLOAD_FAILED']`. One billed call, however many
+     * images it has.
+     *
+     * @param list<string|resource|\Psr\Http\Message\StreamInterface|\SplFileInfo> $files
+     * @return UploadImagesResponse
+     * @throws \InvalidArgumentException for a wrong file or number of files (nothing is sent)
+     */
+    public function uploadImages(#[\SensitiveParameter] array $files): array
+    {
+        ['body' => $form, 'contentType' => $contentType] = Internal\ImageFile::form($files);
+        /** @var UploadImagesResponse */
+        return $this->request('POST', 'file/bulk-upload', query: ['use' => 'delivery'], headers: ['Content-Type' => $contentType], raw: $form);
     }
 
     /** @return list<DeliveryPackage> */
@@ -260,14 +288,16 @@ final class Client
      * Book a quote (`quoteId`) or the stops (`pickups` + `dropoffs`) (`POST /api/deliveries`).
      *
      * `$idempotencyKey` is required (`^[A-Za-z0-9_.:-]{1,255}$`, checked before any request):
-     * use one per booking and reuse it on every retry. `$currency` goes in the query (else the
-     * client's display currency); the body never carries a currency.
+     * use one per booking and reuse it on every retry. The same key with another body is a 409
+     * `IDEMPOTENCY_KEY_REUSED`: use a new key for a new booking. `$currency` goes in the query
+     * (else the client's display currency); the body never carries a currency.
      *
      * Either/or rules (not checked here): send `quoteId` OR the stops, and beside `quoteId`
      * none of `pickups`, `dropoffs`, `keepOrder`, `fleetTypeId`, `urgency`, `slot`, `timeZone`,
      * `feePayer` or `courier`; `payment.method` `WALLET` may carry `walletCurrency` and never
      * `callbackUrl`, `CHECKOUT` never `walletCurrency`; `SCHEDULED` always with a `slot`.
      * `requireDeliveryProofCode: false` is ignored when any drop-off has `payOnDelivery`.
+     * Leave `callbackUrl` out. Only pages of Waysdrop itself are accepted (400 otherwise).
      * A 422 `RECIPIENT_PHONE_REQUIRED` throws `RecipientPhoneRequiredException`.
      *
      * @param CreateMultiStopDelivery $body
@@ -297,8 +327,8 @@ final class Client
     }
 
     /**
-     * The transport of `$client->storefront`: the query is a ready string (a repeated name
-     * stays repeated) and the display currency is never added.
+     * The transport of `$client->storefront` and `$client->webhooks`: the query is a ready string
+     * (a repeated name stays repeated) and the display currency is never added.
      *
      * @param array<string, mixed>|\stdClass $body An empty array sends no body; an empty object sends `{}`
      * @param array<string, string> $headers
@@ -324,8 +354,9 @@ final class Client
      * @param array<string, mixed>|\stdClass $body
      * @param array<string, mixed>|string $query A ready query string is sent as is
      * @param array<string, string> $headers Per-request headers; `api-key` and `Accept` are never overridden
+     * @param string|null $raw A body that is not JSON, sent instead of `$body`. Its `Content-Type` goes in `$headers`
      */
-    private function request(string $method, string $path, #[\SensitiveParameter] array|\stdClass $body = [], array|string $query = [], #[\SensitiveParameter] array $headers = []): mixed
+    private function request(string $method, string $path, #[\SensitiveParameter] array|\stdClass $body = [], array|string $query = [], #[\SensitiveParameter] array $headers = [], #[\SensitiveParameter] ?string $raw = null): mixed
     {
         // Followed, a redirect would carry the key to another address.
         $options = ['allow_redirects' => false];
@@ -340,7 +371,9 @@ final class Client
         $http = $this->http->value();
         // A client of your own with no time limit: no call may wait for ever.
         $options += HttpSafety::timeLimit($http, self::TIMEOUT_SECONDS);
-        if ($body !== []) {
+        if ($raw !== null) {
+            $options['body'] = $raw;
+        } elseif ($body !== []) {
             $options['json'] = $body;
         }
         if ($query !== [] && $query !== '') {
@@ -437,6 +470,12 @@ final class Client
         $fallback = is_array($decoded) ? $response->getReasonPhrase() : self::notOurAnswer($response->getStatusCode());
         $message = is_string($data['message'] ?? null) ? $data['message'] : $fallback;
         $details = is_array($data['details'] ?? null) ? $data['details'] : null;
+        // `/v2/*` lists the wrong fields beside `details`, and keeps the quota inside it.
+        $errors = $data['errors'] ?? null;
+        if (is_array($errors) && array_is_list($errors) && !isset($details['errors'])) {
+            $details = array_merge($details ?? [], ['errors' => $errors]);
+        }
+        $quota = $data['quota'] ?? $details['quota'] ?? null;
         $correlationId = is_string($data['correlationId'] ?? null) && $data['correlationId'] !== ''
             ? $data['correlationId']
             : self::correlationHeader($response);
@@ -444,7 +483,7 @@ final class Client
             $message,
             (int) ($data['statusCode'] ?? $response->getStatusCode()),
             $details,
-            is_array($data['quota'] ?? null) ? $data['quota'] : null,
+            is_array($quota) ? $quota : null,
             is_string($data['path'] ?? null) ? $data['path'] : null,
             self::retryAfterSeconds($response),
             $correlationId,
