@@ -295,6 +295,10 @@ namespace Waysdrop\Types;
  * Delivery reads and the create result.
  * @phpstan-type DeliveryEngine 'V2'|'LEGACY'
  * @phpstan-type DropOutcome 'ALL'|'SOME'|'NONE'
+ * Who brings a delivery: data.object.method of a delivery.* webhook. With 'store' the store
+ * brings the order itself: courier is null and delivery.assigned is not sent. null is a store
+ * order not accepted yet, one the shopper collects, or one from before this field.
+ * @phpstan-type DeliveryMethod 'courier'|'warehouse'|'store'|string
  * Every key is optional (getDelivery drops `city`; webhooks include it).
  * @phpstan-type DeliveryStopAddress array{
  *   id?: string,
